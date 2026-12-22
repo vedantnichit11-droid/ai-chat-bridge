@@ -1,0 +1,60 @@
+// Downloads one of your own Gemini files and hands it over in parts. It is held in memory only.
+// Used by the extension itself, and inside a Gemini tab as a backup if Google wants the page's login.
+globalThis.__acbDownload ??= (() => {
+  const MAX_FILE = 100 * 1024 * 1024;
+  const PART = 3 * 1024 * 1024;
+  const HOST = /(^|\.)(usercontent\.google|googleusercontent)\.com$/; // where Google keeps uploaded files
+  const held = new Map();
+  const fail = (code, message) => Object.assign(new Error(message), { code });
+
+  async function get(address, picture) {
+    let url = new URL(address);
+    for (let hop = 0; hop < 5; hop++) {
+      if (url.protocol !== 'https:' || !HOST.test(url.hostname)) throw new Error('unexpected address');
+      const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(50000) });
+      if (!res.ok) throw new Error(`error ${res.status}`);
+      if (Number(res.headers.get('content-length')) > MAX_FILE) throw fail('file_big', 'This file is over 100 MB.');
+      const blob = await res.blob();
+      if (blob.size > MAX_FILE) throw fail('file_big', 'This file is over 100 MB.');
+      if (!blob.size) throw new Error('empty file');
+      if (!picture || blob.type.startsWith('image/')) return blob;
+      // Google sometimes answers with the address of the picture instead of the picture.
+      const next = blob.size < 5000 && (await blob.text()).trim();
+      if (!/^https:\/\/\S+$/.test(next)) throw new Error('not a picture');
+      url = new URL(next);
+    }
+    throw new Error('too many steps');
+  }
+
+  return {
+    async fileOpen({ url, name, account = 0, picture = false }) {
+      const tries = [];
+      if (picture) tries.push(`${url.replace(/=[swh]\d+[^/?]*(?=$|\?)/, '')}=s0`); // full size
+      if (account) tries.push(`${url}${url.includes('?') ? '&' : '?'}authuser=${account}`);
+      tries.push(url);
+      const why = [];
+      for (const t of tries) {
+        try {
+          const blob = await get(t, picture);
+          // A web page instead of the file means Google wants a login.
+          if (blob.type.startsWith('text/html') && !/\.html?$/i.test(name)) throw new Error('login page');
+          const key = crypto.randomUUID();
+          held.set(key, blob);
+          return { key, parts: Math.ceil(blob.size / PART), type: blob.type.split(';')[0] };
+        } catch (e) {
+          if (e.code) throw e;
+          why.push(e.message);
+        }
+      }
+      throw fail('file_failed', `Google did not hand over the file (${[...new Set(why)].join(', ')}).`);
+    },
+    async filePart(key, n) {
+      const reader = new FileReader();
+      const done = new Promise((ok, no) => { reader.onload = ok; reader.onerror = () => no(fail('file_failed', 'The file could not be read.')); });
+      reader.readAsDataURL(held.get(key).slice(n * PART, (n + 1) * PART));
+      await done;
+      return reader.result.slice(reader.result.indexOf(',') + 1);
+    },
+    fileClose(key) { held.delete(key); },
+  };
+})();

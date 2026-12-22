@@ -61,7 +61,7 @@
     <h2 class="heading">Questions people ask</h2>
     <details>
       <summary>Do I need ChatGPT and Gemini open side by side?</summary>
-      <p>No. Only open the one you’re asking in, and stay on that chat until the answer comes. If you ask in ChatGPT, a Gemini tab opens by itself, does the search and closes again. Don’t close it yourself.</p>
+      <p>No. Only open the one you’re asking in, and stay on that chat until the answer comes. If the other one isn’t open, a tab may open in the background and close again by itself. Keep one tab of each open and no extra tab is needed.</p>
     </details>
     <details>
       <summary>What do I type to search?</summary>
@@ -101,12 +101,14 @@
 
 I have a browser extension that can search my Gemini chats. When I ask about something from Gemini, my past chats there, or what I was working on there, reply with only this line and nothing else:
 [[gemini: 2 to 6 search words]]
+If I ask about different things at once, write one such line for each.
 For my most recent chats, use [[gemini: latest]]
 The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access Gemini.
 
 Do not search now. Just save this to your memory and reply “Saved”.</template>
   <template id="forGemini">I have a browser extension that can search my ChatGPT chats. When I ask about something from ChatGPT, my past chats there, or what I was working on there, reply with only this line and nothing else:
 [[chatgpt: 2 to 6 search words]]
+If I ask about different things at once, write one such line for each.
 For my most recent chats, use [[chatgpt: latest]]
 The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access ChatGPT.</template>
   <template id="forTry">What was I working on recently in Gemini?</template>

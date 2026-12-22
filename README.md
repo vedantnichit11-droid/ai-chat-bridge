@@ -62,16 +62,32 @@ Ask in your own words, and mention the other app:
 | ChatGPT | `what was I working on recently in Gemini?` |
 | Gemini | `what did I decide about the logo in ChatGPT?` |
 
+You can ask for up to three things at once, like `get the C++ PDF from Gemini and the chat about the Call of Duty glitch`.
+
 **What you'll see:**
 
 1. The AI replies with a short code, like `[[gemini: budget app]]`. That's normal. You never have to type it yourself.
 2. A small box appears in the bottom right corner while it searches.
 3. The box shows what it found. Click **Send**, and the AI answers you.
 
+### Move pictures and files
+
+It works both ways. Say what kind of file you want, for example:
+
+- In Gemini: `get the doomsday image from my ChatGPT chat`
+- In ChatGPT: `get the biology PDF from my Gemini chat`
+
+1. The box lists the files in that chat. Tick the ones you want and click **Attach and fill in**.
+2. Check that they appear by the message box, wait for the upload, then press **Send** yourself. Files are never sent automatically.
+
+If they don't appear, click **Save files** in the box and drag them from your Downloads into the chat.
+
+Gemini takes up to 10 files per message, 100 MB each, and a ZIP can have at most 10 files inside. ChatGPT has its own upload limits, which are lower on the free plan. Old files may have been deleted, and those can't be moved.
+
 ## Common questions
 
 **Do I need ChatGPT and Gemini open side by side?**
-No. Only open the one you're asking in, and stay on that chat until the answer comes. If you ask in ChatGPT, a Gemini tab opens by itself, searches and closes again. Don't close it yourself.
+No. Only open the one you're asking in, and stay on that chat until the answer comes. If the other one isn't open, a tab may open in the background and close again by itself. Keep one tab of each open and no extra tab is needed.
 
 **It found the chat, but nothing was sent. Why?**
 Click **Send** in the small box in the corner. To skip this next time, tick **Always send without asking**. Try a few searches first, because this sends your chat text without showing you.
@@ -97,15 +113,16 @@ Click the extension's icon and choose which one to search. If one is missing, op
 
 ## Is it private?
 
-- **Nobody collects your data.** There's no server, tracking or ads. It only talks to ChatGPT's and Gemini's websites.
-- **Your chats are not saved to your computer.** Gemini chats it just read stay in memory for up to 5 minutes, so follow-up questions are faster.
+- **Nobody collects your data.** There's no server, tracking or ads. It only talks to ChatGPT's and Gemini's websites, and Google's file storage when you move a Gemini file.
+- **Your chats are not saved to your computer.** If it has to open Gemini chats as pages, it keeps them in memory for up to 5 minutes, so follow-up questions are faster.
 - **It saves a few things in your browser:** your settings, and your Google account names and emails so you can choose between them.
+- **Files you move** pass through your browser's memory only. They're saved to your computer only if you click **Save files**.
 - **The other AI does see what you send.** If ChatGPT searches your Gemini chats, the text you send goes to OpenAI. If Gemini searches ChatGPT, it goes to Google. Don't send anything you wouldn't want them to have.
 
 ## Good to know
 
 - It can't search by date, like "chats from March".
-- It opens only a few Gemini chats per question, so it can miss one that's buried deep.
+- It reads only a few Gemini chats per question, so it can miss one that's buried deep.
 - Each search uses one extra message from your ChatGPT or Gemini limit.
 
 ## Update or remove it
@@ -132,7 +149,9 @@ npm test
 | `background.js` | Runs the searches |
 | `tests/` | Uses made-up pages, so passing tests don't prove the real sites still work |
 
-To search ChatGPT, it makes the same requests as ChatGPT's own search box, using your existing login. The login token is only sent to chatgpt.com and is never saved. Gemini is searched through its normal pages in a background tab.
+To search ChatGPT, it makes the same requests as ChatGPT's own search box, using your existing login. The login token is only sent to chatgpt.com and is never saved. Gemini works the same way (`sites/gemini-api.js`), and its page token is only sent to gemini.google.com. If Google changes those requests, the extension reads Gemini's normal pages in a background tab instead (`sites/gemini.js`).
+
+How Gemini's requests work was learned from [gemini-exporter](https://github.com/OTLFrostA/gemini-exporter), [ai-chat-exporter](https://github.com/nikolaylosev/ai-chat-exporter) and [parlai](https://github.com/kendreaditya/parlai).
 
 Please don't raise the Gemini limits in `lib/sources.js` or add ways around Google's checks.
 

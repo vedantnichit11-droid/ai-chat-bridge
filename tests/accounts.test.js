@@ -1,7 +1,7 @@
 // Runs background.js against a fake browser: two Gemini accounts and one ChatGPT account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { passages, toExchanges } from '../lib/find.js';
+import { passages, toExchanges, filesIn } from '../lib/find.js';
 import { withAccount, isAccountPath, isSearchPath } from '../lib/account.js';
 
 const HOST = 'https://gemini.google.com';
@@ -54,6 +54,13 @@ globalThis.__acbGemini = {
   loadOlder: () => { calls.push('older'); return 1; },
   report: () => ({}),
 };
+// Most tests here are about reading the pages, so the direct way fails unless a test sets it.
+let direct = null;
+const viaApi = (name) => async (...args) => {
+  if (!direct?.[name]) throw Object.assign(new Error('changed'), { code: 'direct_failed' });
+  return direct[name](...args);
+};
+globalThis.__acbGeminiApi = { search: viaApi('search'), recent: viaApi('recent'), read: viaApi('read') };
 await import('../background.js');
 
 const run = (message) => new Promise((resolve) => {
@@ -202,6 +209,34 @@ test('Gemini searching ChatGPT', async () => {
   assert.ok(!JSON.stringify(r).includes('secret-token'));
 });
 
+test('ChatGPT files: uploads, made pictures and code tool files are found', async () => {
+  const old = globalThis.fetch;
+  const asked = [];
+  const msg = (id, parent, role, parts, metadata = {}) => [id, { parent, message: { id, author: { role }, content: { parts }, metadata } }];
+  globalThis.fetch = async (url, init) => {
+    asked.push([String(url), init?.headers]);
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (String(url) === '/api/auth/session') return reply({ accessToken: 't' });
+    if (String(url).includes('/files/download/file_up1')) return reply({ download_url: 'https://files.example/x?sig=1' });
+    if (String(url).startsWith('https://files.example/')) return new Response(new Blob(['abc'], { type: 'image/png' }));
+    if (String(url).startsWith('/backend-api/conversation/c9')) return reply({ current_node: 'd', mapping: Object.fromEntries([
+      msg('a', null, 'user', [{ content_type: 'image_asset_pointer', asset_pointer: 'sediment://file_up1' }, 'this is from doomsday'], { attachments: [{ id: 'file_up1', name: 'doom.png', size: 3 }] }),
+      msg('b', 'a', 'tool', [{ content_type: 'image_asset_pointer', asset_pointer: 'file-service://file-made2' }]),
+      msg('c', 'b', 'user', ['make a zip']),
+      msg('d', 'c', 'assistant', ['[Download](sandbox:/mnt/data/my%20app.zip)'])]) });
+    return { ok: false, status: 404 };
+  };
+  try {
+    const { turns } = await globalThis.__acbChatGPT.read('c9');
+    const files = filesIn(turns, ['doomsday']);
+    assert.deepEqual(files.map((f) => f.name), ['doom.png', 'picture', 'my app.zip'], 'files next to the matching words come first');
+    assert.match(turns[0].text, /this is from doomsday\n\[file: doom.png\]/);
+    assert.equal((await globalThis.__acbChatGPT.fileOpen(files[0])).type, 'image/png');
+    assert.equal(asked.find(([u]) => u.startsWith('https://files.example/'))[1], undefined, 'the login token never leaves chatgpt.com');
+    await assert.rejects(globalThis.__acbChatGPT.fileOpen(files[1]), { code: 'file_gone' });
+  } finally { globalThis.fetch = old; }
+});
+
 test('ChatGPT: one failed request does not end the search', async () => {
   const works = globalThis.fetch;
   let first = true;
@@ -224,6 +259,85 @@ test('chats that open but cannot be read give an error, not "nothing found"', as
   const good = await run({ request: 'budget app' });
   assert.equal(good.type, 'done');
   assert.ok(good.chats[0].excerpt.includes('a builder'));
+});
+
+test('the latest chat is one where this extension was used: still shown', async () => {
+  geminiRecent = () => [gem('bbbbbbbbbbb1', 'Doomsday image'), gem('bbbbbbbbbbb2', ''), gem('bbbbbbbbbbb3', 'Older chat')];
+  chatText = {
+    bbbbbbbbbbb1: [{ role: 'You', text: 'get the doomsday image from chatgpt' }, { role: 'Gemini', text: '[[chatgpt: doomsday image]]' },
+      { role: 'You', text: 'Results from my ChatGPT chats for “doomsday image”\nlong old text' }, { role: 'Gemini', text: 'Here is the link to it.' }],
+    bbbbbbbbbbb2: [],
+    bbbbbbbbbbb3: 'an older question',
+  };
+  const r = await run({ request: 'latest' });
+  assert.equal(r.chats[0].title, 'Doomsday image');
+  assert.match(r.chats[0].excerpt, /get the doomsday image[^]*Here is the link to it/);
+  assert.doesNotMatch(r.chats[0].excerpt, /long old text|\[\[/);
+  assert.equal(r.chats.length, 2);
+  assert.equal(r.others.length, 1, 'a newer chat that could not be read is mentioned');
+});
+
+test('asks Gemini directly, without opening any chat', async () => {
+  const file = { from: 'gemini', name: 'Budget.pdf', url: 'https://contribution.usercontent.google.com/download' };
+  const asked = [];
+  direct = {
+    search: async (q, account) => { asked.push(`search ${account}`); return [gem('aaaaaaaaaaaa', 'Money')]; },
+    read: async (id, account, next) => {
+      asked.push(`read ${next}`);
+      return next ? { url: 'u', turns: [{ role: 'You', text: 'budget app plan', files: [file] }], next: null } : { url: 'u', turns: [{ role: 'You', text: 'thanks' }], next: 'older' };
+    },
+  };
+  try {
+    const r = await run({ request: 'budget app', account: '1', files: true });
+    assert.deepEqual(asked, ['search 1', 'read undefined', 'read older'], 'older messages only when needed');
+    assert.deepEqual(calls, [], 'no page was used');
+    assert.equal(r.chats[0].files[0].name, 'Budget.pdf');
+    assert.equal(r.report.route, 'direct');
+    direct.read = null; // Google changed something halfway
+    chatText = { aaaaaaaaaaaa: 'budget app plan' };
+    const later = await run({ request: 'budget app' });
+    assert.equal(later.chats[0].title, 'Money');
+    assert.match(later.report.route, /^pages, because: changed/);
+    direct.search = async () => { throw Object.assign(new Error('slow down'), { code: 'rate_limit' }); };
+    const limited = await run({ request: 'budget app' });
+    assert.equal(limited.code, 'rate_limit');
+    assert.deepEqual(calls, [], 'a limit is respected, not worked around');
+  } finally { direct = null; }
+});
+
+const glitch = { id: 'aaaaaaaaaaaa', title: 'Call of Duty Instant Win Glitch' };
+const book = { id: 'bbbbbbbbbbbb', title: 'Minimalist Test Output' };
+const twoTopics = (asked) => ({
+  // Like Gemini: a search with words from both topics finds only one of them.
+  search: async (q) => { asked.push(q); return /glitch|screen|end/.test(q) ? [gem(glitch.id, glitch.title)] : /c\+\+|pdf/.test(q) ? [gem(book.id, book.title)] : []; },
+  read: async (id) => ({ url: `${HOST}/app/${id}`, next: null, turns: id === glitch.id
+    ? [{ role: 'You', text: 'is there a glitch that shows the end credits screen' }]
+    : [{ role: 'You', text: 'what is this in 1 line\n[file: Scott_Meyers_Effective_Modern_C++.pdf]', files: [{ name: 'Scott_Meyers_Effective_Modern_C++.pdf' }] }, { role: 'Gemini', text: 'A guide.' }] }),
+});
+
+test('two things squashed into one search: both are found', async () => {
+  const asked = [];
+  direct = twoTopics(asked);
+  try {
+    const r = await run({ request: 'C++ PDF COD end screen glitch', files: true });
+    assert.deepEqual(r.chats.map((c) => c.title), [glitch.title, book.title]);
+    assert.equal(r.chats[1].strong, true, 'the name of the file counts');
+    assert.equal(r.chats[1].files.length, 1);
+    assert.equal(r.chats[1].topic, 'c++ pdf');
+    assert.ok(asked.length <= 6, 'still only a few requests');
+  } finally { direct = null; }
+});
+
+test('two searches in one reply: both run, and a missing one is named', async () => {
+  direct = twoTopics([]);
+  try {
+    const r = await run({ request: 'C++ PDF | end screen glitch | purple kayak' });
+    assert.deepEqual(r.chats.map((c) => c.topic), ['C++ PDF', 'end screen glitch']);
+    assert.deepEqual(r.missing, ['purple kayak']);
+    const one = await run({ request: 'end screen glitch' });
+    assert.equal(one.chats.length, 1);
+    assert.equal(one.chats[0].topic, undefined);
+  } finally { direct = null; }
 });
 
 test('every tab that was opened is closed', async () => {

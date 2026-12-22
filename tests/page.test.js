@@ -26,6 +26,8 @@ test('Gemini page reader', async () => {
   assert.deepEqual(r.account, { name: 'Test User', email: 'test@example.com' });
   assert.deepEqual(r.accountFromData, { name: '', email: 'second@example.com' });
   assert.equal(r.noAccount, null);
+  assert.deepEqual(r.files, [['Biology notes.pdf', false, 'https://contribution.usercontent.google.com/download?c=x&filename=Biology%20notes.pdf'], ['picture', true, 'https://lh3.googleusercontent.com/gg/abc']]);
+  assert.match(r.filesAsked[0], /^\/_\/BardChatUi\/data\/batchexecute\?rpcids=hNvQHb/, 'the token goes only to Gemini');
   assert.ok(!JSON.stringify(r.report).includes('@'));
   assert.ok(!JSON.stringify(r.report).includes('Sidebar chat'));
 });

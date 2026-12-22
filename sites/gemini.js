@@ -51,7 +51,24 @@
   }
 
   const inSidebar = (el) => !!el.closest(SEL.sidebar);
-  const titleOf = (el) => textOf(el).split('\n')[0].slice(0, 150);
+  /** Lines of text in a list item. Icons are written as words such as "chat_bubble", so leave those out. */
+  function linesOf(el) {
+    const icon = /^[a-z]+(_[a-z0-9]+)+$/;
+    // A title and its preview can be side by side with nothing between them, so read each piece of text on its own line.
+    const pieces = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const { parentElement: p, data } = walk.currentNode;
+      if (!data.trim() || p.closest(SEL.hidden)) continue;
+      const box = p.closest('b, mark, strong, em')?.parentElement || p; // highlighted search words stay in their line
+      if (pieces.at(-1)?.box === box) pieces.at(-1).text += data;
+      else pieces.push({ box, text: data });
+    }
+    const lines = pieces.map((x) => x.text.replace(/\s+/g, ' ').trim()).join('\n').replace(/^chat_bubble(_outline)?\b\s*/, '').split('\n');
+    while (lines.length > 1 && icon.test(lines[0])) lines.shift();
+    return lines;
+  }
+  const titleOf = (el) => linesOf(el)[0].slice(0, 150);
 
   function idOf(el) {
     const href = el.getAttribute('href') || '';
@@ -69,7 +86,7 @@
       if (!hit) continue;
       const title = titleOf(el);
       // The search page shows a line of the chat under its title. It helps to pick the right one.
-      const snippet = textOf(el).split('\n').slice(1).join(' ').slice(0, 400);
+      const snippet = linesOf(el).slice(1).join(' ').slice(0, 400);
       if (!found.has(hit.id) || (!found.get(hit.id).title && title)) found.set(hit.id, { ...hit, title, snippet });
     }
     return [...found.values()];
@@ -181,6 +198,48 @@
         last = size;
       }
       return { url: location.href, turns };
+    },
+
+    /**
+     * Files in a chat, newest first. Gemini's page does not show their addresses, so this makes the same
+     * request the page makes to load the chat. The page's token stays here and goes only to gemini.google.com.
+     */
+    async files(id, account, keys = {}) {
+      const scripts = [...document.scripts].map((s) => s.textContent).join('\n');
+      const value = (name) => keys[name] || scripts.match(new RegExp(`"?${name}"?\\s*:\\s*"([^"]+)"`))?.[1];
+      const [at, bl, sid] = ['SNlM0e', 'cfb2h', 'FdrFJe'].map(value);
+      const prefix = location.pathname.match(/^\/u\/\d+/)?.[0] || '';
+      const files = new Map();
+      const steps = [at ? 'token' : 'no token']; // what happened, without any chat text
+      let from = null;
+      let limit = 10;
+      for (let n = 0; n < 4 && !files.size; n++) { // 10 messages at a time
+        const query = new URLSearchParams({ rpcids: 'hNvQHb', 'source-path': location.pathname, rt: 'c', _reqid: String(100000 + n) });
+        if (bl) query.set('bl', bl);
+        if (sid) query.set('f.sid', sid);
+        const ask = JSON.stringify([[['hNvQHb', JSON.stringify([`c_${id}`, limit, from, 1, [1], [4], null, 1]), null, 'generic']]]);
+        const res = await fetch(`${prefix}/_/BardChatUi/data/batchexecute?${query}`, { method: 'POST', credentials: 'include',
+          headers: { 'X-Same-Domain': '1' }, body: new URLSearchParams({ 'f.req': ask, ...(at ? { at } : {}) }), signal: AbortSignal.timeout(15000) })
+          .catch((e) => ({ status: e.name }));
+        const text = res.ok ? await res.text() : '';
+        let data = null;
+        for (const line of text.split('\n')) {
+          if (!line.startsWith('[')) continue;
+          try { data ??= JSON.parse(line).find((x) => x[0] === 'wrb.fr' && x[1] === 'hNvQHb' && x[2])?.[2]; } catch { /* not a complete line */ }
+        }
+        const links = (data?.match(/usercontent\.google\.com|googleusercontent\.com|drive\.google\.com/g) || []).length;
+        steps.push(`reply ${res.status}, ${text.length} long, ${data ? `chat data, ${links} Google links` : 'no chat data'}`);
+        if (!data) {
+          if (limit === null || res.status === 429) break;
+          limit = null; // Gemini's page also asks this way
+          continue;
+        }
+        data = JSON.parse(data);
+        globalThis.__acbCollect(data, files, account);
+        from = typeof data[1] === 'string' ? data[1] : null;
+        if (!from) break;
+      }
+      return { files: [...files.values()], note: steps.join('; ') };
     },
 
     /** Scrolls up until no older messages appear. Returns how many messages are loaded. */

@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "AI Chat Bridge",
-  "version": "0.7.0",
+  "version": "0.11.0",
   "description": "Lets ChatGPT and Gemini search each other's chats. Your chats are never saved to disk.",
   "permissions": ["scripting", "storage"],
-  "host_permissions": ["https://gemini.google.com/*", "https://chatgpt.com/*"],
+  "host_permissions": ["https://gemini.google.com/*", "https://chatgpt.com/*",
+    "https://*.usercontent.google.com/*", "https://*.googleusercontent.com/*"],
   "content_scripts": [
     { "matches": ["https://chatgpt.com/*"], "js": ["sites/bridge.js", "sites/chatgpt.js"] },
     { "matches": ["https://gemini.google.com/*"], "js": ["sites/bridge.js", "sites/gemini-account.js", "sites/gemini-ask.js"] }

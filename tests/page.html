@@ -12,6 +12,7 @@
   <div style="height:300px"></div></div>
 </main>
 <pre id="out">PENDING</pre>
+<script src="../sites/gemini-files.js"></script>
 <script src="../sites/gemini.js"></script>
 <script src="../sites/gemini-account.js"></script>
 <script>
@@ -19,7 +20,7 @@ const list = document.getElementById('list');
 const input = document.querySelector('input');
 const out = document.getElementById('out');
 const results = {
-  budget: '<a href="/app/cccccccccccc3333"><div>Budget app</div><div>snippet</div></a><div jslog="x;c_dddddddddddd4444;y">Second</div>',
+  budget: '<a href="/app/cccccccccccc3333"><span>chat_bubble</span><div>Budget app</div><div>snippet</div></a><div jslog="x;c_dddddddddddd4444;y">Second</div>',
   rows: '<search-snippet><div tabindex="0" onclick="window.clicked=1">Row title</div></search-snippet>',
   nothing: '',
 };
@@ -41,6 +42,19 @@ document.getElementById('scroll').addEventListener('scroll', (e) => {
   const empty = document.implementation.createHTMLDocument();
   r.accountFromData = __acbAccount(empty, '{"oPEP7c":"second@example.com"}');
   r.noAccount = __acbAccount(empty, '<p>sign in</p>');
+  const token = document.createElement('script');
+  token.type = 'text/plain';
+  token.textContent = '{"SNlM0e":"tok","cfb2h":"build"}';
+  document.body.append(token);
+  const down = 'https://contribution.usercontent.google.com/download?c=x&filename=Biology%20notes.pdf';
+  const data = [[[['c_1'], [['summarise this', 0, null, [[null, null, 'Biology notes.pdf', ['https://drive.google.com/viewer/thumb?x=1', down]], ['https://lh3.googleusercontent.com/gg/abc', 640, 480]]]], ['see https://example.com/a.pdf']]], null];
+  const realFetch = window.fetch;
+  let asked;
+  window.fetch = async (url, init) => { asked = [url, init.body.get('at')]; return new Response(")]}'\n\n99\n" + JSON.stringify([['wrb.fr', 'hNvQHb', JSON.stringify(data)]]) + '\n5\n[["e"]]'); };
+  r.files = (await g.files('abcdef123456', 0)).files.map((f) => [f.name, f.picture, f.url]);
+  r.filesAsked = asked;
+  window.fetch = realFetch;
+  token.remove();
   r.recent = g.recent();
   r.dead = await g.search('ignored', 2000);
   r.budget = await g.search('budget', 6000);

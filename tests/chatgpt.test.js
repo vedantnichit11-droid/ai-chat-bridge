@@ -24,5 +24,6 @@ for (const layout of ['old', 'new', 'gemini']) test(`search command on the page,
   assert.equal(r.sentWithDraft, 0);
   assert.match(r.sent[0], /COD glitch/);
   assert.ok(!r.sent[0].includes('[['), 'old chat text cannot trigger a search');
+  assert.deepEqual(r.all, ['king of karts glitch', 'glitch', 'a', 'b | b2'], 'a search at the end of a long follow-up runs, and two at once are kept');
   assert.equal(r.total, 4, 'stops after three searches in a row');
 });
