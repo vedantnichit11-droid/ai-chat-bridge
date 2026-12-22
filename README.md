@@ -54,11 +54,11 @@ Log in to both [chatgpt.com](https://chatgpt.com) and [gemini.google.com](https:
 
 ### Step 4: Tell ChatGPT and Gemini about it
 
-They need a short instruction so they know they can search. You only do this once.
+They need a short instruction so they know they can search. You only do this once for each.
 
 1. Click the extension's icon and open **Setup and help**.
-2. Click **Copy for ChatGPT**. In ChatGPT, go to **Settings → Personalization → Custom instructions**, paste it and save.
-3. Click **Copy for Gemini**. In Gemini, go to **Settings → Instructions for Gemini**, paste it and save.
+2. Click **Copy for ChatGPT**. Open a new ChatGPT chat (not a temporary one), paste it and send it. ChatGPT should say it saved it.
+3. Click **Copy for Gemini**. In Gemini, open **Settings → Personal context** (some people see **Personal Intelligence** instead). Under **Instructions for Gemini**, click **+ Add**, paste it and save. Can't find it? Paste it as the first message of a Gemini chat instead. It then works in that chat.
 4. Refresh any ChatGPT and Gemini tabs you already had open.
 
 That's it!
@@ -88,7 +88,8 @@ Start a new chat and ask in your own words:
 | Problem | Try this |
 |---|---|
 | Nothing happens after the `[[gemini: ...]]` line | Refresh the page and wait 5 seconds. A **Search** button should appear. |
-| The AI says it can't access your other chats | Check that you saved the instruction from Step 4, then start a **new** chat. |
+| ChatGPT says it can't access your Gemini chats | Ask it `what do you remember about my browser extension?` If it doesn't know, check that memory is on in **Settings → Personalization → Memory**, then do Step 4 again. If it still forgets, paste the text into **Custom instructions** in the same settings. |
+| Gemini says it can't access your ChatGPT chats | Check that you saved the instruction from Step 4, then start a **new** chat. |
 | It says you're not logged in | Open that website in the same browser, log in, and try again. |
 | It asks you to prove you're human | Open Gemini yourself, solve the check, and take a break for a few hours. |
 | It didn't find the right chat | Use a few unusual words from that chat, like `gpt-oss-20b settings`. |
@@ -114,7 +115,7 @@ Start a new chat and ask in your own words:
 
 **Update:** download the ZIP again, replace the files in your old folder with the new ones, then click the ↻ button on the extension at `brave://extensions` or `chrome://extensions`. Refresh your ChatGPT and Gemini tabs.
 
-**Remove:** click **Remove** on that same page and delete the folder. Also delete the instructions you pasted in Step 4.
+**Remove:** click **Remove** on that same page and delete the folder. Then tell ChatGPT to forget the browser extension instruction, and delete the one you added in Gemini's settings.
 
 ---
 

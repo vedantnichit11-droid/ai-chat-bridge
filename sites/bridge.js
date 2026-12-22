@@ -3,6 +3,7 @@
 globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
   const COMMAND = new RegExp(`\\[\\[\\s*${word}\\s*:\\s*([^\\]\\n]{1,200}?)\\s*\\]\\]`, 'i');
   const HEADER = `Results from my ${there} chats for`;
+  const SETUP = `I have a browser extension that can search my ${there} chats`; // start of the setup text in popup.html
   const MAX_IN_A_ROW = 3; // searches the assistant may ask for before you type something yourself
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Pages can keep hidden spare copies of the message box and Send button, so take the one you can see.
@@ -204,6 +205,7 @@ globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
   /** The search words, if the newest reply is a search command. */
   function currentCommand() {
     const user = last(SEL.user);
+    if (user?.textContent.includes(SETUP)) return null; // the reply is about the setup text, not a search
     const isNewest = (el) => !user || !!(user.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     const reply = last(SEL.reply);
     if (reply) {

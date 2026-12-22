@@ -19,9 +19,9 @@
   <details>
     <summary>Setup and help</summary>
     <div class="body">
-      <p class="step">Do this once. Copy each text and paste it into that app’s settings.</p>
-      <div class="step"><button class="primary" data-copy="forChatGPT">Copy for ChatGPT</button><span>Settings → Personalization → Custom instructions</span></div>
-      <div class="step"><button class="primary" data-copy="forGemini">Copy for Gemini</button><span>Settings → Instructions for Gemini</span></div>
+      <p class="step">Do this once for each app.</p>
+      <div class="step"><button class="primary" data-copy="forChatGPT">Copy for ChatGPT</button><span>Paste it into a new ChatGPT chat and send it. ChatGPT will remember it.</span></div>
+      <div class="step"><button class="primary" data-copy="forGemini">Copy for Gemini</button><span>In Gemini: Settings → Personal context (or Personal Intelligence). Under “Instructions for Gemini”, click + Add, paste it and save.</span></div>
       <label class="row"><input type="checkbox" id="autoSend"> Send results without asking me first</label>
       <button id="rescan">Refresh accounts</button>
       <button id="check">Check this page</button> <button id="report" hidden>Copy report</button>
@@ -30,10 +30,14 @@
   </details>
   </main>
 
-  <template id="forChatGPT">I have a browser extension that can search my Gemini chats. When I ask about something from Gemini, my past chats there, or what I was working on there, reply with only this line and nothing else:
+  <template id="forChatGPT">Remember this for all my future chats, and keep the [[ ]] lines exactly as written:
+
+I have a browser extension that can search my Gemini chats. When I ask about something from Gemini, my past chats there, or what I was working on there, reply with only this line and nothing else:
 [[gemini: 2 to 6 search words]]
 For my most recent chats, use [[gemini: latest]]
-The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access Gemini.</template>
+The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access Gemini.
+
+Do not search now. Just save this to your memory and reply “Saved”.</template>
   <template id="forGemini">I have a browser extension that can search my ChatGPT chats. When I ask about something from ChatGPT, my past chats there, or what I was working on there, reply with only this line and nothing else:
 [[chatgpt: 2 to 6 search words]]
 For my most recent chats, use [[chatgpt: latest]]
