@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { runPage } from './browser.js';
 
 test('the setup texts are the ones the page script knows', () => {
-  const popup = readFileSync(new URL('../popup.html', import.meta.url), 'utf8');
-  for (const name of ['Gemini', 'ChatGPT']) assert.ok(popup.includes(`I have a browser extension that can search my ${name} chats`));
+  const page = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
+  for (const name of ['Gemini', 'ChatGPT']) assert.ok(page.includes(`I have a browser extension that can search my ${name} chats`));
 });
 
 for (const layout of ['old', 'new', 'gemini']) test(`search command on the page, ${layout} layout`, async () => {

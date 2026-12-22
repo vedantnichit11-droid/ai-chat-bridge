@@ -3,7 +3,7 @@
 globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
   const COMMAND = new RegExp(`\\[\\[\\s*${word}\\s*:\\s*([^\\]\\n]{1,200}?)\\s*\\]\\]`, 'i');
   const HEADER = `Results from my ${there} chats for`;
-  const SETUP = `I have a browser extension that can search my ${there} chats`; // start of the setup text in popup.html
+  const SETUP = `I have a browser extension that can search my ${there} chats`; // start of the setup text in welcome.html
   const MAX_IN_A_ROW = 3; // searches the assistant may ask for before you type something yourself
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Pages can keep hidden spare copies of the message box and Send button, so take the one you can see.
@@ -32,6 +32,7 @@ globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
     header::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 26px;
       background: #ff4b18; box-shadow: 11px 0 #ffc247, 22px 0 #fff; }
     section { padding: 14px 12px 10px; overflow: auto; }
+    ol { margin: 0 0 14px; padding-left: 22px; }
     p { margin: 0 0 12px; overflow-wrap: anywhere; }
     button { margin: 0 10px 8px 0; padding: 8px 11px; border: 2px solid #050505; background: #fff; color: #050505;
       box-shadow: 3px 3px 0 #050505; font: 700 12px/1.3 'Space Mono', Consolas, monospace; text-transform: uppercase; cursor: pointer; }
@@ -127,6 +128,49 @@ globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
       button('Don’t send', hide));
   }
 
+  /** Types into the message box. Editors may restyle the text, so compare letters only and allow small differences. */
+  async function fillIn(composer, text) {
+    const letters = (s) => s.replace(/\s+/g, '');
+    composer.focus();
+    document.execCommand('insertText', false, text);
+    for (let i = 0; i < 20; i++) {
+      const now = letters(composer.value ?? composer.textContent);
+      if (now.startsWith(letters(text).slice(0, 20)) && now.length > letters(text).length * 0.9) return true;
+      await sleep(150);
+    }
+    return false;
+  }
+
+  // ---- First-time setup, started from welcome.html ----
+  async function setup() {
+    const { setupNote: note } = await chrome.storage.local.get('setupNote');
+    if (note?.site !== here || document.hidden) return;
+    await chrome.storage.local.remove('setupNote'); // use it once
+    if (Date.now() - note.at > 120000) return;
+    const copy = button('Copy the text', async () => {
+      await navigator.clipboard.writeText(note.text);
+      copy.textContent = 'Copied';
+    });
+    const type = async () => {
+      let composer;
+      for (let i = 0; i < 100 && !(composer = visible(SEL.composer)); i++) await sleep(300);
+      if (!composer) { panel('I could not find the message box. Copy the text, paste it into a new chat and send it.', copy, close()); return; }
+      await sleep(1500); // the page is still starting and may clear the box
+      if ((composer = visible(SEL.composer) || composer) && (composer.value ?? composer.textContent).trim()) {
+        panel('Your message box already has text in it. Clear it, then click Fill in.', button('Fill in', type, true), close());
+        return;
+      }
+      if (await fillIn(composer, note.text)) panel(note.next || 'The setup text is ready. Press Send.', close());
+      else panel('I could not fill in the message box. Copy the text, paste it into the box and send it.', copy, close());
+    };
+    if (note.kind === 'message') { type(); return; }
+    const list = make('ol');
+    list.append(...['Open Settings (bottom left).', 'Click Personal context, or Personal Intelligence.',
+      'Under “Instructions for Gemini”, click + Add.', 'Paste the text and save. Then go back to the setup page.'].map((t) => make('li', t)));
+    panel(note.copied ? 'The setup text is copied. Now:' : 'Click Copy the text, then:', list, copy, button('Can’t find it? Use this chat', type), close());
+  }
+  setup().catch(() => {});
+
   // ---- Handing the results over ----
   async function deliver(text, page) {
     const retry = (why) => panel(why, button(`Send to ${here}`, () => deliver(text, page), true), close());
@@ -146,18 +190,7 @@ globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
     if (content()) { retry('Your message box already has text in it. Send or clear it first.'); return; }
 
     panel(`Sending to ${here}…`);
-    // Editors may restyle the text, so compare letters only and allow small differences.
-    const size = (s) => s.replace(/\s+/g, '').length;
-    const filled = async () => {
-      for (let i = 0; i < 20; i++) {
-        if (content().includes(HEADER) && size(content()) > size(text) * 0.9) return true;
-        await sleep(150);
-      }
-      return false;
-    };
-    composer.focus();
-    document.execCommand('insertText', false, text);
-    if (!await filled()) { stuck('I could not fill in the message box.'); return; }
+    if (!await fillIn(composer, text)) { stuck('I could not fill in the message box.'); return; }
 
     const before = userKey();
     const sent = () => userKey() !== before || !content().includes(HEADER);

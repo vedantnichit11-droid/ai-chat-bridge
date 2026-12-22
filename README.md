@@ -29,43 +29,32 @@ It works the other way too: Gemini can look through your ChatGPT chats.
 
 You need a **computer** with **Brave** or **Chrome**. It doesn't work in the phone apps.
 
-### Step 1: Download it
+### Part 1: Add it to your browser
 
-1. At the top of this page, click the green **Code** button, then **Download ZIP**.
-2. Find the ZIP in your Downloads. On Windows, right-click it and choose **Extract All**. On a Mac, double-click it.
-3. Move the new folder somewhere safe, like Documents. **Don't delete it later**, because the extension runs from that folder.
+**[⬇️ Click here to download the ZIP](https://github.com/vedantnichit11-droid/ai-chat-bridge/archive/refs/heads/main.zip)**, then follow the picture:
 
-### Step 2: Add it to your browser
+<p align="center"><img src="docs/install.png" width="760" alt="1: unzip the download. 2: open the extensions page and turn on Developer mode. 3: click Load unpacked. 4: choose the folder that has fonts, icons, lib and sites inside."></p>
 
-1. Type this in the address bar and press Enter:
-   - Brave: `brave://extensions`
+1. **Unzip it.** On Windows, right-click the ZIP and choose **Extract All**. On a Mac, double-click it. Then move the folder somewhere safe, like Documents. **Don't delete it later**, because the extension runs from that folder.
+2. **Open the extensions page.** Copy this, paste it into the address bar at the top of your browser and press Enter:
    - Chrome: `chrome://extensions`
-2. Turn on **Developer mode** (the switch at the top right).
-3. Click **Load unpacked**.
-4. Choose the folder you extracted. If you get an error about a missing manifest, open that folder and choose the one inside it that contains `manifest.json`.
+   - Brave: `brave://extensions`
 
-You should now see **AI Chat Bridge** in the list. 🎉
+   Then turn on **Developer mode** at the top right, and leave it on.
+3. **Click Load unpacked** at the top left.
+4. **Choose the folder** that has `fonts`, `icons`, `lib` and `sites` inside, then click **Select Folder**. Often there's an `ai-chat-bridge-main` folder inside another one with the same name. Open the first and choose the second. The window may look empty of files, because it only shows folders. That's normal.
 
-**Tip:** click the puzzle piece 🧩 near the address bar and pin the extension, so its icon is always visible.
+Your browser may say the extension "may be unsafe". It says that about every extension that isn't from its store.
 
-### Step 3: Log in
+### Part 2: Follow the setup page
 
-Log in to both [chatgpt.com](https://chatgpt.com) and [gemini.google.com](https://gemini.google.com) in that same browser.
+A **setup page opens by itself**. It has 4 steps with buttons, and types the ChatGPT message for you, so you just press Send.
 
-### Step 4: Tell ChatGPT and Gemini about it
-
-They need a short instruction so they know they can search. You only do this once for each.
-
-1. Click the extension's icon and open **Setup and help**.
-2. Click **Copy for ChatGPT**. Open a new ChatGPT chat (not a temporary one), paste it and send it. ChatGPT should say it saved it.
-3. Click **Copy for Gemini**. In Gemini, open **Settings → Personal context** (some people see **Personal Intelligence** instead). Under **Instructions for Gemini**, click **+ Add**, paste it and save. Can't find it? Paste it as the first message of a Gemini chat instead. It then works in that chat.
-4. Refresh any ChatGPT and Gemini tabs you already had open.
-
-That's it!
+Didn't open? Click the puzzle piece 🧩 at the top right of your browser, click **AI Chat Bridge**, then **Setup guide and help**. While you're there, click the pin so the icon stays visible.
 
 ## Use it
 
-Start a new chat and ask in your own words:
+Ask in your own words, and mention the other app:
 
 | Where | Try asking |
 |---|---|
@@ -75,28 +64,36 @@ Start a new chat and ask in your own words:
 
 **What you'll see:**
 
-1. The AI replies with a short code, like `[[gemini: budget app]]`. That's normal. It's how it asks the extension to search.
-2. A small box appears in the corner while it searches.
+1. The AI replies with a short code, like `[[gemini: budget app]]`. That's normal. You never have to type it yourself.
+2. A small box appears in the bottom right corner while it searches.
 3. The box shows what it found. Click **Send**, and the AI answers you.
 
-**Want it to be automatic?** Tick **Always send without asking**. Try a few searches first, because this sends your chat text without showing you.
+## Common questions
 
-**More than one Google account?** Click the extension's icon and choose which one to search.
+**Do I need ChatGPT and Gemini open side by side?**
+No. Only open the one you're asking in, and stay on that chat until the answer comes. If you ask in ChatGPT, a Gemini tab opens by itself, searches and closes again. Don't close it yourself.
+
+**It found the chat, but nothing was sent. Why?**
+Click **Send** in the small box in the corner. To skip this next time, tick **Always send without asking**. Try a few searches first, because this sends your chat text without showing you.
+
+**I have more than one Google account.**
+Click the extension's icon and choose which one to search. If one is missing, open Gemini once with that account, then open the extension again.
 
 ## Something not working?
 
 | Problem | Try this |
 |---|---|
 | Nothing happens after the `[[gemini: ...]]` line | Refresh the page and wait 5 seconds. A **Search** button should appear. |
-| ChatGPT says it can't access your Gemini chats | Ask it `what do you remember about my browser extension?` If it doesn't know, check that memory is on in **Settings → Personalization → Memory**, then do Step 4 again. If it still forgets, paste the text into **Custom instructions** in the same settings. |
-| Gemini says it can't access your ChatGPT chats | Check that you saved the instruction from Step 4, then start a **new** chat. |
+| ChatGPT says it can't access your Gemini chats | Do step 2 of the setup page again, then start a **new** chat. Check that memory is on in **Settings → Personalization → Memory**. If it still forgets, paste the text into **Custom instructions** in the same settings. |
+| Gemini says it can't access your ChatGPT chats | Do step 3 of the setup page again, then start a **new** chat. |
 | It says you're not logged in | Open that website in the same browser, log in, and try again. |
 | It asks you to prove you're human | Open Gemini yourself, solve the check, and take a break for a few hours. |
 | It didn't find the right chat | Use a few unusual words from that chat, like `gpt-oss-20b settings`. |
-| Your Google account isn't in the list | Open Gemini once with that account, then open the extension again. |
+| "Manifest file is missing" when adding it | You chose the outer folder. Click **Load unpacked** again and choose the folder inside it. |
+| The extension is turned off or gone | Check that **Developer mode** is on and that you didn't move or delete the folder. |
 | It says the extension was updated | Refresh the page. |
 
-**Still stuck?** Open the chat with the problem, click the extension's icon, then **Setup and help → Check this page → Copy report**. Then open the [Issues page](../../issues), click **New issue**, say what happened and paste the report. The report contains no chat text.
+**Still stuck?** Open the chat with the problem, click the extension's icon, then **Options → Check this page → Copy report**. Then open the [Issues page](../../issues), click **New issue**, say what happened and paste the report. The report contains no chat text.
 
 ## Is it private?
 

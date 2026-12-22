@@ -14,6 +14,11 @@ chrome.runtime.onMessage.addListener((msg, _, respond) => {
   return true;
 });
 
+// Show new people what to do. Updates do not open it again.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install') chrome.tabs.create({ url: 'welcome.html' });
+});
+
 // Only one Gemini search runs at a time, so two chats asking at once do not double the load.
 let geminiQueue = Promise.resolve();
 let geminiWaiting = 0;

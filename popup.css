@@ -31,12 +31,33 @@ button.primary { background: var(--sun); }
 button:hover { background: var(--ink); color: var(--sand); }
 :focus-visible { outline: 3px solid #087fe5; outline-offset: 2px; }
 
+/* The account menu. Browsers without this feature show their normal menu instead. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+  select > button { all: unset; flex: 1; min-width: 0; }
+  select::picker-icon { content: ''; flex: none; width: 14px; height: 8px; background: var(--ink);
+    clip-path: polygon(0 0, 28% 0, 28% 25%, 42% 25%, 42% 50%, 58% 50%, 58% 25%, 72% 25%, 72% 0, 100% 0, 100% 50%, 86% 50%, 86% 75%, 72% 75%, 72% 100%, 28% 100%, 28% 75%, 14% 75%, 14% 50%, 0 50%); }
+  select:open { background: var(--sun); }
+  select:open::picker-icon { rotate: 180deg; }
+  selectedcontent, option { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  selectedcontent { display: block; }
+  small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: 11px; }
+  ::picker(select) { width: anchor-size(width); max-height: 340px; margin: 6px 0 0; padding: 0; overflow: auto; position-area: block-end; position-try-fallbacks: none;
+    border: 2px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); }
+  option { display: block; position: relative; min-height: 48px; padding: 6px 12px 6px 32px; border-bottom: 2px solid var(--ink); font-weight: 700; align-content: center; }
+  option:last-child { border-bottom: 0; }
+  option::checkmark { content: ''; position: absolute; left: 12px; top: calc(50% - 5px); width: 10px; height: 10px; background: var(--coral); }
+  option:hover, option:focus-visible { outline: none; background: var(--sun); }
+  /* The menu cannot extend past the popup, so make room for it while it is open. */
+  body:has(select:open) { min-height: min(600px, calc(290px + var(--accounts, 1) * 50px)); }
+}
+
 details { margin-top: 22px; border: 2px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); }
 summary { padding: 10px 12px; background: var(--ink); color: var(--sand); font-weight: 700; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
 .body { padding: 14px 12px; }
-.step { margin: 0 0 16px; }
-.step span { display: block; margin-top: 8px; font-size: 12px; }
-.row { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 16px; padding-top: 14px; border-top: 2px solid var(--ink); }
+#guide { width: 100%; margin-top: 22px; padding: 12px; font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 16px; }
 .row input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--coral); }
 .body > button { margin: 0 8px 10px 0; }
 #accountNote { margin: 12px 0 0; font-size: 12px; }

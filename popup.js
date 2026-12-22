@@ -16,12 +16,22 @@ function showAccounts() {
   const slots = Object.keys(accounts).sort((a, b) => a - b);
   const byEmail = slots.find((n) => saved.accountEmail && accounts[n].email === saved.accountEmail);
   const chosen = byEmail || saved.account || '0';
-  const option = (value, text) => new Option(text, value, false, value === chosen);
-  const list = slots.map((n) => option(n, accounts[n].name ? `${accounts[n].name} (${accounts[n].email})` : accounts[n].email));
+  const option = (value, name, detail = '') => {
+    const o = new Option(name, value, false, value === chosen);
+    if (detail) {
+      const small = document.createElement('small');
+      small.textContent = detail;
+      o.append(' ', small);
+    }
+    return o;
+  };
+  const list = slots.map((n) => (accounts[n].name ? option(n, accounts[n].name, accounts[n].email) : option(n, accounts[n].email)));
   if (!accounts[0]) list.unshift(option('0', 'Default account'));
-  if (chosen !== 'all' && chosen !== '0' && !accounts[chosen]) list.push(option(chosen, `Account ${Number(chosen) + 1} (not found)`));
-  if (list.length > 1 || chosen === 'all') list.push(option('all', 'All accounts (slower)'));
-  $('account').replaceChildren(...list);
+  if (chosen !== 'all' && chosen !== '0' && !accounts[chosen]) list.push(option(chosen, `Account ${Number(chosen) + 1}`, 'not found'));
+  if (list.length > 1 || chosen === 'all') list.push(option('all', 'All accounts', 'slower'));
+  const face = $('account').querySelector('button'); // the closed menu; older browsers leave it out
+  $('account').replaceChildren(...(face ? [face] : []), ...list);
+  document.body.style.setProperty('--accounts', list.length);
 }
 
 /** Asks Gemini who is signed in: one small page request per account, no tabs. */
@@ -61,9 +71,7 @@ $('account').addEventListener('change', () => {
 $('rescan').addEventListener('click', scan);
 $('autoSend').addEventListener('change', () => chrome.storage.local.set({ autoSend: $('autoSend').checked }));
 
-for (const button of document.querySelectorAll('[data-copy]')) {
-  button.addEventListener('click', () => copy(button, $(button.dataset.copy).content.textContent));
-}
+$('guide').addEventListener('click', () => chrome.tabs.create({ url: 'welcome.html' }));
 
 let report = null;
 $('report').addEventListener('click', () => copy($('report'), JSON.stringify(report, null, 2)));

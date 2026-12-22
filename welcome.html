@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Set up AI Chat Bridge</title>
+  <link rel="icon" href="icons/icon-32.png">
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <div class="strip" aria-hidden="true">★ CHATGPT ⇄ GEMINI ★</div>
+  <div class="steps" aria-hidden="true"></div>
+  <main>
+    <h1><img src="icons/logo.svg" alt="" width="64" height="64">Let’s set it up</h1>
+    <p class="lead">4 small steps. You only do this once. Keep this page open and come back to it after each step.</p>
+    <p id="progress" role="status"></p>
+
+    <section class="card">
+      <h2><b>1</b> Log in to both apps</h2>
+      <p>Open each one and make sure you can see your old chats. Use <strong>this same browser</strong>. If you’re already logged in, go to step 2.</p>
+      <button data-open="https://chatgpt.com/">Open ChatGPT</button>
+      <button data-open="https://gemini.google.com/app">Open Gemini</button>
+      <label class="done"><input type="checkbox" value="login"> I’m logged in to both</label>
+    </section>
+
+    <section class="card">
+      <h2><b>2</b> Tell ChatGPT about it</h2>
+      <p>Click the button. ChatGPT opens with a message <strong>already typed for you</strong>. Just press <strong>Send</strong>. When it replies “Saved”, come back here.</p>
+      <button class="primary" data-setup="chatgpt">Set up ChatGPT</button>
+      <button data-copy="forChatGPT">Copy the text instead</button>
+      <label class="done"><input type="checkbox" value="chatgpt"> ChatGPT saved it</label>
+    </section>
+
+    <section class="card">
+      <h2><b>3</b> Tell Gemini about it</h2>
+      <p>Click the button. It copies the text and opens Gemini. A small box in the corner shows these same steps:</p>
+      <ol>
+        <li>Open <strong>Settings</strong> (bottom left).</li>
+        <li>Click <strong>Personal context</strong>. Some people see <strong>Personal Intelligence</strong> instead.</li>
+        <li>Under <strong>Instructions for Gemini</strong>, click <strong>+ Add</strong>.</li>
+        <li>Paste the text (<kbd>Ctrl</kbd> + <kbd>V</kbd>, or <kbd>⌘</kbd> + <kbd>V</kbd> on a Mac) and save.</li>
+      </ol>
+      <button class="primary" data-setup="gemini">Set up Gemini</button>
+      <button data-copy="forGemini">Copy the text only</button>
+      <label class="done"><input type="checkbox" value="gemini"> I saved it in Gemini</label>
+    </section>
+
+    <section class="card">
+      <h2><b>4</b> Try it</h2>
+      <p>Click the button and press <strong>Send</strong> in ChatGPT. Then this happens:</p>
+      <ol>
+        <li>ChatGPT replies with a short code like <code>[[gemini: latest]]</code>. That’s normal.</li>
+        <li>A small box appears in the corner while it looks through Gemini.</li>
+        <li>When the box shows what it found, click <strong>Send to ChatGPT</strong>. ChatGPT then answers you.</li>
+      </ol>
+      <button class="primary" data-setup="try">Try it in ChatGPT</button>
+      <label class="done"><input type="checkbox" value="try"> It worked</label>
+    </section>
+
+    <h2 class="heading">Questions people ask</h2>
+    <details>
+      <summary>Do I need ChatGPT and Gemini open side by side?</summary>
+      <p>No. Only open the one you’re asking in, and stay on that chat until the answer comes. If you ask in ChatGPT, a Gemini tab opens by itself, does the search and closes again. Don’t close it yourself.</p>
+    </details>
+    <details>
+      <summary>What do I type to search?</summary>
+      <p>Just ask normally and mention the other app. In ChatGPT: “find my Gemini chat about the budget app”. In Gemini: “what did I decide about the logo in ChatGPT?” You never need to type the <code>[[ ]]</code> code yourself.</p>
+    </details>
+    <details>
+      <summary>It found the chat, but ChatGPT didn’t answer</summary>
+      <p>Look at the small box in the bottom right corner and click <strong>Send to ChatGPT</strong>. Nothing is shared until you do. To skip this next time, tick “Always send without asking” in that box.</p>
+    </details>
+    <details>
+      <summary>Nothing happens, or no box appears</summary>
+      <p>Refresh the ChatGPT or Gemini page and ask again. Pages that were open before you installed the extension need one refresh.</p>
+    </details>
+    <details>
+      <summary>It says it can’t access my other chats</summary>
+      <p>It forgot the instruction. Do step 2 or 3 again, then start a new chat. For ChatGPT, also check that memory is on in Settings → Personalization → Memory.</p>
+    </details>
+    <details>
+      <summary>I have more than one Google account</summary>
+      <p>Click the extension’s icon at the top right of your browser and choose which account to search. If you can’t see the icon, click the puzzle piece and pin AI Chat Bridge.</p>
+    </details>
+    <details>
+      <summary>Google asks me to prove I’m human</summary>
+      <p>Open Gemini yourself, solve the check, and take a break for a few hours. It can happen if you search Gemini a lot. If it keeps happening, stop using the Gemini search, because your account could be limited.</p>
+    </details>
+    <details>
+      <summary>My browser says this extension may be unsafe</summary>
+      <p>Browsers say this about every extension that isn’t from their store. Keep Developer mode on, or the browser may turn the extension off. The code is public, so anyone can check it.</p>
+    </details>
+    <details>
+      <summary>Who can see my chats?</summary>
+      <p>The maker of this extension can’t. There is no server. But the results you send do go to the other company: Gemini chats you send to ChatGPT go to OpenAI, and ChatGPT chats you send to Gemini go to Google. This is an unofficial project, and automating these sites may be against their rules.</p>
+    </details>
+  </main>
+
+  <template id="forChatGPT">Remember this for all my future chats, and keep the [[ ]] lines exactly as written:
+
+I have a browser extension that can search my Gemini chats. When I ask about something from Gemini, my past chats there, or what I was working on there, reply with only this line and nothing else:
+[[gemini: 2 to 6 search words]]
+For my most recent chats, use [[gemini: latest]]
+The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access Gemini.
+
+Do not search now. Just save this to your memory and reply “Saved”.</template>
+  <template id="forGemini">I have a browser extension that can search my ChatGPT chats. When I ask about something from ChatGPT, my past chats there, or what I was working on there, reply with only this line and nothing else:
+[[chatgpt: 2 to 6 search words]]
+For my most recent chats, use [[chatgpt: latest]]
+The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access ChatGPT.</template>
+  <template id="forTry">What was I working on recently in Gemini?</template>
+  <script type="module" src="welcome.js"></script>
+</body>
+</html>
