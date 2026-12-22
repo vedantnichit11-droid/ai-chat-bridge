@@ -33,7 +33,8 @@ globalThis.chrome = {
     query: async () => [],
   },
   scripting: {
-    executeScript: async ({ target, func, args }) => {
+    executeScript: async ({ target, func, args, injectImmediately }) => {
+      assert.ok(injectImmediately, 'must not wait for the whole page to load');
       current = tabs.get(target.tabId);
       return [{ result: func ? await func(...args) : undefined }];
     },
@@ -211,6 +212,18 @@ test('ChatGPT: one failed request does not end the search', async () => {
   const r = await run({ source: 'chatgpt', request: 'purple kayak rent' });
   assert.equal(r.type, 'done', r.text);
   assert.equal(r.chats[0].title, 'Trip ideas');
+});
+
+test('chats that open but cannot be read give an error, not "nothing found"', async () => {
+  geminiSearch = () => [gem('aaaaaaaaaaa1', 'Budget app'), gem('aaaaaaaaaaa2', 'Budget app two'), gem('aaaaaaaaaaa3', 'Budget app three')];
+  chatText = { aaaaaaaaaaa1: [], aaaaaaaaaaa2: [], aaaaaaaaaaa3: [] };
+  const bad = await run({ request: 'budget app' });
+  assert.equal(bad.type, 'error');
+  assert.equal(bad.code, 'unreadable');
+  chatText.aaaaaaaaaaa2 = 'budget app: a builder';
+  const good = await run({ request: 'budget app' });
+  assert.equal(good.type, 'done');
+  assert.ok(good.chats[0].excerpt.includes('a builder'));
 });
 
 test('every tab that was opened is closed', async () => {

@@ -41,6 +41,15 @@
     return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim();
   }
 
+  /** The visible text of the open chat, for when Gemini has renamed its message elements. */
+  function plainText() {
+    const main = document.querySelector('main, [role="main"], chat-window');
+    if (!main) return '';
+    const copy = main.cloneNode(true);
+    copy.querySelectorAll(`${SEL.sidebar}, input, textarea, [contenteditable], rich-textarea`).forEach((el) => el.remove());
+    return textOf(copy);
+  }
+
   const inSidebar = (el) => !!el.closest(SEL.sidebar);
   const titleOf = (el) => textOf(el).split('\n')[0].slice(0, 150);
 
@@ -77,7 +86,7 @@
   }
 
   function loggedOut() {
-    return !!document.querySelector('a[href*="accounts.google.com/ServiceLogin"]') && !chats(true).length;
+    return document.readyState !== 'loading' && !!document.querySelector('a[href*="accounts.google.com/ServiceLogin"]') && !chats(true).length;
   }
 
   /** Google's "unusual traffic" page. We stop here; only you should answer it. */
@@ -150,7 +159,8 @@
 
     /** Reads the messages Gemini has loaded in the open chat. */
     async readChat(ms, id = '') {
-      const end = Date.now() + ms;
+      const start = Date.now();
+      const end = start + ms;
       let last = -1;
       let stable = 0;
       let turns = [];
@@ -162,6 +172,10 @@
           const body = el.querySelector(user ? SEL.userText : SEL.modelText) || el;
           return { role: user ? 'You' : 'Gemini', text: textOf(body) };
         }).filter((t) => t.text);
+        if (!turns.length && Date.now() - start > ms / 2) {
+          const text = plainText();
+          if (text.length > 40) turns = [{ role: 'Chat', text }];
+        }
         const size = turns.reduce((n, t) => n + t.text.length, 0);
         stable = size > 0 && size === last ? stable + 1 : 0;
         last = size;
