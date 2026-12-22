@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<a href="https://accounts.google.com/SignOutOptions" aria-label="Google Account: Test User (test@example.com)"></a>
+<nav><a href="/app/aaaaaaaaaaaa1111">Sidebar chat</a></nav>
+<main>
+  <input placeholder="Search chats">
+  <div id="list"><a href="/app/bbbbbbbbbbbb2222">Default recent</a></div>
+  <div id="scroll" style="height:60px;overflow-y:auto">
+  <user-query><span class="cdk-visually-hidden">You said</span><div class="query-text"><p>Plan a budget</p><p>app</p></div></user-query>
+  <model-response><h2 class="cdk-visually-hidden">Gemini said</h2><message-content><p>Use <b>React</b>.</p><ul><li>One</li></ul><button>Copy</button></message-content></model-response>
+  <div style="height:300px"></div></div>
+</main>
+<pre id="out">PENDING</pre>
+<script src="../sites/gemini.js"></script>
+<script>
+const list = document.getElementById('list');
+const input = document.querySelector('input');
+const out = document.getElementById('out');
+const results = {
+  budget: '<a href="/app/cccccccccccc3333"><div>Budget app</div><div>snippet</div></a><div jslog="x;c_dddddddddddd4444;y">Second</div>',
+  rows: '<search-snippet><div tabindex="0" onclick="window.clicked=1">Row title</div></search-snippet>',
+  nothing: '',
+};
+input.addEventListener('input', () => {
+  if (input.value in results) setTimeout(() => { list.innerHTML = results[input.value]; }, 400);
+});
+let olderLeft = 2;
+document.getElementById('scroll').addEventListener('scroll', (e) => {
+  if (e.target.scrollTop === 0 && olderLeft > 0) {
+    olderLeft--;
+    e.target.insertAdjacentHTML('afterbegin', '<user-query><div class="query-text">Older</div></user-query>');
+  }
+});
+(async () => {
+  const g = __acbGemini;
+  const r = {};
+  r.ready = await g.ready(3000);
+  r.recent = g.recent();
+  r.dead = await g.search('ignored', 2000);
+  r.budget = await g.search('budget', 6000);
+  r.rows = await g.search('rows', 6000);
+  g.clickRow('Row title');
+  r.clicked = window.clicked === 1;
+  r.nothing = await g.search('nothing', 9000);
+  r.chat = await g.readChat(5000);
+  r.older = await g.loadOlder(8000);
+  r.report = g.report();
+  out.textContent = JSON.stringify(r);
+})().catch((e) => { out.textContent = JSON.stringify({ error: String(e) }); });
+</script>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI Chat Bridge</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="strip" aria-hidden="true">★ CHATGPT ⇄ GEMINI ★</div>
+  <div class="steps" aria-hidden="true"></div>
+  <main>
+  <h1><img src="icons/logo.svg" alt="" width="44" height="44">AI Chat Bridge</h1>
+  <label class="tag" for="account">Gemini account to search</label>
+  <select id="account">
+    <option value="0">Account 1 (default)</option>
+    <option value="1">Account 2</option>
+    <option value="2">Account 3</option>
+    <option value="3">Account 4</option>
+    <option value="all">All accounts (slower)</option>
+  </select>
+
+  <details>
+    <summary>Setup and help</summary>
+    <div class="body">
+      <p class="step">Do this once. Copy each text and paste it into that app’s settings.</p>
+      <div class="step"><button class="primary" data-copy="forChatGPT">Copy for ChatGPT</button><span>Settings → Personalization → Custom instructions</span></div>
+      <div class="step"><button class="primary" data-copy="forGemini">Copy for Gemini</button><span>Settings → Instructions for Gemini</span></div>
+      <label class="row"><input type="checkbox" id="autoSend"> Send results without asking me first</label>
+      <button id="check">Check this page</button> <button id="report" hidden>Copy report</button>
+      <p id="result" role="status"></p>
+    </div>
+  </details>
+  </main>
+
+  <template id="forChatGPT">I have a browser extension that can search my Gemini chats. When I ask about something from Gemini, my past chats there, or what I was working on there, reply with only this line and nothing else:
+[[gemini: 2 to 6 search words]]
+For my most recent chats, use [[gemini: latest]]
+The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access Gemini.</template>
+  <template id="forGemini">I have a browser extension that can search my ChatGPT chats. When I ask about something from ChatGPT, my past chats there, or what I was working on there, reply with only this line and nothing else:
+[[chatgpt: 2 to 6 search words]]
+For my most recent chats, use [[chatgpt: latest]]
+The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access ChatGPT.</template>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
