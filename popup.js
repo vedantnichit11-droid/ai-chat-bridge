@@ -7,11 +7,58 @@ async function copy(button, text) {
   setTimeout(() => { button.textContent = label; }, 1500);
 }
 
-// Only these two settings are saved, never chats.
-const saved = await chrome.storage.local.get(['account', 'autoSend']);
-$('account').value = saved.account || '0';
+// Saved: these settings and the names of your Google accounts. Never chats.
+const saved = await chrome.storage.local.get(['account', 'accountEmail', 'accounts', 'accountsAt', 'autoSend']);
+let accounts = saved.accounts || {};
 $('autoSend').checked = !!saved.autoSend;
-$('account').addEventListener('change', () => chrome.storage.local.set({ account: $('account').value }));
+
+function showAccounts() {
+  const slots = Object.keys(accounts).sort((a, b) => a - b);
+  const byEmail = slots.find((n) => saved.accountEmail && accounts[n].email === saved.accountEmail);
+  const chosen = byEmail || saved.account || '0';
+  const option = (value, text) => new Option(text, value, false, value === chosen);
+  const list = slots.map((n) => option(n, accounts[n].name ? `${accounts[n].name} (${accounts[n].email})` : accounts[n].email));
+  if (!accounts[0]) list.unshift(option('0', 'Default account'));
+  if (chosen !== 'all' && chosen !== '0' && !accounts[chosen]) list.push(option(chosen, `Account ${Number(chosen) + 1} (not found)`));
+  if (list.length > 1 || chosen === 'all') list.push(option('all', 'All accounts (slower)'));
+  $('account').replaceChildren(...list);
+}
+
+/** Asks Gemini who is signed in: one small page request per account, no tabs. */
+async function scan() {
+  await chrome.storage.local.set({ accountsAt: Date.now() }); // even if it fails, do not ask again on every click
+  $('accountNote').textContent = 'Finding your accounts…';
+  const found = {};
+  for (let n = 0; n < 6; n++) {
+    const url = `https://gemini.google.com/${n ? `u/${n}/` : ''}app`;
+    const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000) }).catch(() => null);
+    // Google sends you elsewhere if there is no such account.
+    if (!res?.ok || (n && !new URL(res.url).pathname.startsWith(`/u/${n}/`))) break;
+    const html = await res.text();
+    const account = globalThis.__acbAccount(new DOMParser().parseFromString(html, 'text/html'), html);
+    if (!account || Object.values(found).some((a) => a.email === account.email)) break;
+    // The full page also shows the name. Keep it if we have seen it before.
+    const known = Object.values(accounts).find((a) => a.email === account.email);
+    found[n] = { name: account.name || known?.name || '', email: account.email };
+  }
+  if (Object.keys(found).length) {
+    accounts = found;
+    await chrome.storage.local.set({ accounts });
+    $('accountNote').textContent = '';
+  } else {
+    $('accountNote').textContent = Object.keys(accounts).length ? 'Could not refresh the list.'
+      : 'Could not read your account names. Open Gemini once with each account and they will appear here.';
+  }
+  showAccounts();
+}
+
+showAccounts();
+$('account').addEventListener('change', () => {
+  saved.account = $('account').value;
+  saved.accountEmail = accounts[saved.account]?.email || '';
+  chrome.storage.local.set({ account: saved.account, accountEmail: saved.accountEmail });
+});
+$('rescan').addEventListener('click', scan);
 $('autoSend').addEventListener('change', () => chrome.storage.local.set({ autoSend: $('autoSend').checked }));
 
 for (const button of document.querySelectorAll('[data-copy]')) {
@@ -37,3 +84,5 @@ $('check').addEventListener('click', async () => {
     mark(report.userMessages, 'your messages'), mark(report.messageBox, 'message box'),
     mark(report.commandSeen, 'search command in the newest reply')].join(' · ');
 });
+
+if (Date.now() - (saved.accountsAt || 0) > 24 * 3600000) await scan();

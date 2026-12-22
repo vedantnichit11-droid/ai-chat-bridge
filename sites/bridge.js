@@ -62,7 +62,11 @@ globalThis.__acbBridge = ({ here, there, command: word, inChat, SEL }) => {
 
   async function search(query) {
     const page = location.pathname;
-    const { account = '0', autoSend = false } = await chrome.storage.local.get(['account', 'autoSend']);
+    const saved = await chrome.storage.local.get(['account', 'accountEmail', 'accounts', 'autoSend']);
+    const { autoSend = false } = saved;
+    // Google can renumber accounts when you sign in or out, so look the chosen one up by its email.
+    const moved = Object.entries(saved.accounts || {}).find(([, a]) => saved.accountEmail && a.email === saved.accountEmail);
+    const account = moved?.[0] || saved.account || '0';
     const stop = () => { port?.disconnect(); port = null; };
     const cancel = button('Cancel', () => { stop(); hide(); });
     const fail = (text, report) => {

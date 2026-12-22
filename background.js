@@ -78,6 +78,7 @@ function others(found, shown) {
 
 /** `account` is a number (0 = default) or 'all'. */
 async function searchGemini(parsed, account, job, options) {
+  const { accounts = {} } = await chrome.storage.local.get('accounts');
   if (account !== 'all') return findChats(parsed, geminiSource(job, Number(account) || 0), options);
   const chats = [];
   const more = [];
@@ -85,7 +86,7 @@ async function searchGemini(parsed, account, job, options) {
   let finished = 0;
   for (let n = 0; n < MAX_ACCOUNTS; n++) {
     try {
-      const status = (text) => options.status(`Account ${n + 1}: ${text}`);
+      const status = (text) => options.status(`${accounts[n]?.name || accounts[n]?.email || `Account ${n + 1}`}: ${text}`);
       const found = await findChats(parsed, geminiSource(job, n), { ...options, status });
       chats.push(...found.chats);
       more.push(...found.others);

@@ -13,6 +13,7 @@
 </main>
 <pre id="out">PENDING</pre>
 <script src="../sites/gemini.js"></script>
+<script src="../sites/gemini-account.js"></script>
 <script>
 const list = document.getElementById('list');
 const input = document.querySelector('input');
@@ -36,6 +37,10 @@ document.getElementById('scroll').addEventListener('scroll', (e) => {
   const g = __acbGemini;
   const r = {};
   r.ready = await g.ready(3000);
+  r.account = __acbAccount(document);
+  const empty = document.implementation.createHTMLDocument();
+  r.accountFromData = __acbAccount(empty, '{"oPEP7c":"second@example.com"}');
+  r.noAccount = __acbAccount(empty, '<p>sign in</p>');
   r.recent = g.recent();
   r.dead = await g.search('ignored', 2000);
   r.budget = await g.search('budget', 6000);

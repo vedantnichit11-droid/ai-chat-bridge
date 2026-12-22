@@ -12,12 +12,9 @@
   <h1><img src="icons/logo.svg" alt="" width="44" height="44">AI Chat Bridge</h1>
   <label class="tag" for="account">Gemini account to search</label>
   <select id="account">
-    <option value="0">Account 1 (default)</option>
-    <option value="1">Account 2</option>
-    <option value="2">Account 3</option>
-    <option value="3">Account 4</option>
-    <option value="all">All accounts (slower)</option>
+    <option value="0">Default account</option>
   </select>
+  <p id="accountNote" role="status"></p>
 
   <details>
     <summary>Setup and help</summary>
@@ -26,6 +23,7 @@
       <div class="step"><button class="primary" data-copy="forChatGPT">Copy for ChatGPT</button><span>Settings → Personalization → Custom instructions</span></div>
       <div class="step"><button class="primary" data-copy="forGemini">Copy for Gemini</button><span>Settings → Instructions for Gemini</span></div>
       <label class="row"><input type="checkbox" id="autoSend"> Send results without asking me first</label>
+      <button id="rescan">Refresh accounts</button>
       <button id="check">Check this page</button> <button id="report" hidden>Copy report</button>
       <p id="result" role="status"></p>
     </div>
@@ -40,6 +38,7 @@ The extension then sends you the results as my next message. Use them to answer.
 [[chatgpt: 2 to 6 search words]]
 For my most recent chats, use [[chatgpt: latest]]
 The extension then sends you the results as my next message. Use them to answer. Do not say you cannot access ChatGPT.</template>
+  <script src="sites/gemini-account.js"></script>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

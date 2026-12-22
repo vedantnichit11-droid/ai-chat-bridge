@@ -23,6 +23,9 @@ test('Gemini page reader', async () => {
     { role: 'Gemini', text: 'Use React.\nOne' },
   ]);
   assert.equal(r.older, 4);
+  assert.deepEqual(r.account, { name: 'Test User', email: 'test@example.com' });
+  assert.deepEqual(r.accountFromData, { name: '', email: 'second@example.com' });
+  assert.equal(r.noAccount, null);
   assert.ok(!JSON.stringify(r.report).includes('@'));
   assert.ok(!JSON.stringify(r.report).includes('Sidebar chat'));
 });

@@ -20,7 +20,7 @@ let geminiRecent = () => [];
 
 const session = {};
 globalThis.chrome = {
-  storage: { session: { get: async () => ({ ...session }), set: async (o) => { Object.assign(session, o); } } },
+  storage: { local: { get: async () => ({}) }, session: { get: async () => ({ ...session }), set: async (o) => { Object.assign(session, o); } } },
   runtime: { onConnect: { addListener: (f) => { connect = f; } }, onMessage: { addListener() {} } },
   tabs: {
     create: async () => { tabs.set(nextId, 'about:blank'); mostTabs = Math.max(mostTabs, tabs.size); return { id: nextId++ }; },

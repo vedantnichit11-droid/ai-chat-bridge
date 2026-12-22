@@ -38,6 +38,9 @@ summary { padding: 10px 12px; background: var(--ink); color: var(--sand); font-w
 .step span { display: block; margin-top: 8px; font-size: 12px; }
 .row { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 16px; padding-top: 14px; border-top: 2px solid var(--ink); }
 .row input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--coral); }
+.body > button { margin: 0 8px 10px 0; }
+#accountNote { margin: 12px 0 0; font-size: 12px; }
+#accountNote:empty { display: none; }
 #result { margin: 12px 0 0; }
 #result:empty { display: none; }
 [hidden] { display: none; }
