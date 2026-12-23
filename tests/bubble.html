@@ -46,7 +46,7 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   const shown = () => frame.getClientRects().length > 0;
   const prompts = () => [...bubble.querySelectorAll('.menu button')].map((b) => b.textContent);
   /** Opens the menu again and again until this question is in it. */
-  const openWith = (name) => { for (let i = 0; i < 300; i++) { click(); if (!shown()) throw new Error('the menu did not open'); if (prompts().includes(name)) return; click(); } throw new Error(`never offered: ${name}`); };
+  const openWith = (name) => { for (let i = 0; i < 300; i++) { click(); if (!shown()) throw new Error('the menu did not open'); if (prompts().some((p) => p.startsWith(name))) return; click(); } throw new Error(`never offered: ${name}`); };
   const button = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
   const point = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true }));
   const click = () => { point('pointerdown', 5, 5); point('pointerup', 5, 5); };
@@ -67,7 +67,8 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   // A click shows ready-made questions. They only go into the message box.
   click();
   if (scene === 'menu') return;
-  r.menu = [[...bubble.querySelectorAll('.apps button')].map((b) => b.textContent), prompts().length, fits(), bubble.querySelector('input')];
+  r.menu = [prompts().length, bubble.querySelectorAll('button').length, text() === prompts().join(''), fits(), bubble.querySelector('input')];
+  r.apps = ['ChatGPT', 'Claude'].map((app) => prompts().some((p) => p.includes(app)));
   if (scene) click(); else {
   click();
   r.closed = [shown(), document.documentElement.contains(bubble.host)];
@@ -81,25 +82,20 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   }
   r.opened40 = sets.every((s) => s[0] === true && new Set(s[1]).size === 3);
   r.repeats = sets.filter((s, i) => i && s[1].some((p) => sets[i - 1][1].includes(p))).length;
-  r.kinds = new Set(sets.flatMap((s) => s[1])).size;
-  openWith('Get the files');
-  r.together = !!button('Build something together');
-  const before = prompts().join();
-  button('Claude').click();
-  r.sameAfterApp = prompts().join() === before;
-  r.chosen = [...bubble.querySelectorAll('.apps button')].map((b) => [b.textContent, b.className]);
+  r.kinds = new Set(sets.flatMap((s) => s[1]).map((p) => p.replace(/ChatGPT|Claude/, 'X'))).size;
+  openWith('Get the files from Claude');
   button('Get the files').click();
   await until(() => composer.textContent);
   r.prompt = [composer.textContent, shown(), sent.length, requests.length];
-  openWith('Summarize it'); // also after using one
+  openWith('Summarize'); // also after using one
   button('Summarize').click();
   r.draft = [composer.textContent, text()];
   button('Back').click();
-  r.back = [shown(), prompts().includes('Summarize it'), prompts().length];
+  r.back = [shown(), prompts().some((p) => p.startsWith('Summarize')), prompts().length];
   click();
   composer.textContent = '';
-  openWith('Find a chat about…');
-  button('Find').click();
+  openWith('Find a Claude chat…');
+  button('Find a').click();
   await until(() => composer.textContent);
   r.find = composer.textContent;
   composer.textContent = '';
@@ -150,7 +146,7 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   // Code from the text of a chat: the one that fits is ticked, others with the same name are not, and it stays out of the way for other questions.
   const code = (name, more = {}) => ({ name, text: `/* ${name} */`, size: 9, turn: 1, mine: false, fits: false, ...more });
   const made = [code('style.css', { fits: true }), code('style.css', { fits: true, old: true, turn: 0 }), code('style.css', { fits: true, other: true, turn: 0 }), code('index.html')];
-  const rows = () => [...bubble.querySelectorAll('label')].filter((l) => /\.(css|html|js|zip)/.test(l.textContent)).map((l) => [l.textContent.trim(), l.querySelector('input').checked, !!l.closest('details')]);
+  const rows = () => [...bubble.querySelectorAll('label')].filter((l) => /\.(css|html|js|zip|pdf)/.test(l.textContent)).map((l) => [l.textContent.trim(), l.querySelector('input').checked, !!l.closest('details')]);
   const show = (more, list = made) => done({ fileType: '', ...more, chats: [{ ...site, title: 'DMart', excerpt: 'x', files: list }] });
   await ask('get the css file', '[[chatgpt: dmart css file]]');
   show({ fileType: 'CSS' });
@@ -174,6 +170,21 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
     r[key] = [rows().map(([, on, away]) => [on, away]), order()[1], order().indexOf('A NOTE') > order().findIndex((t) => /script\.js/.test(t)), order().findIndex((t) => /^See exactly/.test(t)) > order().indexOf('A NOTE')];
     button('Don’t send').click();
   }
+  // The right chat has no PDF, another one has: that one is not the answer.
+  await ask('get the original acm pdf', '[[chatgpt: acm pdf]]');
+  const coa = { name: 'COA_Notes.pdf', id: 'k', chat: 'c', turn: 0, fits: true };
+  const acm = { ...site, title: 'ACM', excerpt: 'ACM TEXT', files: [] };
+  done({ fileType: 'PDF', chats: [acm, { ...site, strong: false, title: 'COA', excerpt: 'COA TEXT', files: [coa] }] });
+  r.stray = [rows(), /I found no PDF file about this/.test(text()), /Found[^:]*: ACM(?!, COA)/.test(text()), /COA TEXT/.test(bubble.querySelector('pre').textContent), !!button('Copy report')];
+  button('Don’t send').click();
+  await ask('get the acm pdf now', '[[chatgpt: acm pdf file]]');
+  done({ fileType: 'PDF', chats: [{ ...acm, files: [{ name: 'ACM.pdf', id: 'u', chat: '', fits: true, uploaded: true }] }] });
+  r.upload = rows();
+  button('Don’t send').click();
+  await ask('get that acm pdf please', '[[chatgpt: that acm pdf]]');
+  done({ fileType: 'PDF', chats: [{ ...acm, files: ['A.pdf', 'B.pdf'].map((name) => ({ name, id: name, chat: '', fits: true, uploaded: true, maybe: true })) }] });
+  r.maybe = [rows().map(([, on]) => on), /Is it one of these\?/.test(text())];
+  button('Don’t send').click();
   say('user-query', 'x');
   await ask('what was my budget in chatgpt', '[[chatgpt: budget]]');
   show({ wanted: false });

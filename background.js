@@ -1,4 +1,4 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, topicWords, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
 import { findChats, pick, shares } from './lib/find.js';
 import { BridgeError, closeTabs } from './lib/tabs.js';
@@ -42,9 +42,8 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 
 listenForTeam(); // handing work from one assistant to the next
 
-// New people meet Mr Octi in ChatGPT, see sites/guide.js. Updates open nothing.
 /** Runs in pages that were open before the extension was installed or updated. The extension cannot work there until they are loaded again. */
-function askToRefresh() {
+function askToRefresh(news) {
   if (document.getElementById('acb-refresh')) return;
   const box = document.createElement('div');
   box.id = 'acb-refresh';
@@ -54,15 +53,16 @@ function askToRefresh() {
   go.textContent = 'Refresh';
   go.style.cssText = 'display:block;margin-top:10px;padding:6px 12px;background:#ffc043;color:#111;border:2px solid #111;font:bold 13px monospace;cursor:pointer';
   go.addEventListener('click', () => location.reload());
-  box.append('Mr Octi was updated. He can’t work on this page until you refresh it.', go);
+  box.append(`${news} He can’t work on this page until you refresh it.`, go);
   document.documentElement.append(box);
 }
 
+// New people meet Mr Octi in ChatGPT, see sites/guide.js. Updates open nothing.
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
   if (reason === 'install' || reason === 'update') {
     // Only a note: refreshing by itself could lose what you were typing.
     chrome.tabs.query({ url: ['https://chatgpt.com/*', 'https://gemini.google.com/*', 'https://claude.ai/*'] })
-      .then((tabs) => tabs.forEach((t) => chrome.scripting.executeScript({ target: { tabId: t.id }, func: askToRefresh }).catch(() => {}))).catch(() => {});
+      .then((tabs) => tabs.forEach((t) => chrome.scripting.executeScript({ target: { tabId: t.id }, func: askToRefresh, args: [reason === 'install' ? 'Mr Octi is here.' : 'Mr Octi was updated.'] }).catch(() => {}))).catch(() => {});
   }
   if (reason === 'install') chrome.tabs.create({ url: 'https://chatgpt.com/' });
   if (reason === 'update' && /^0\.(\d|1\d|2[01])\./.test(previousVersion)) chrome.storage.local.set({ upgraded: true }); // these had a setup page
@@ -281,8 +281,9 @@ async function findAll(tasks, options, find, type) {
   if (!shown.length && firstError) throw firstError;
 
   const [task] = tasks;
-  const rest = !many && !stopped && task.mode === 'search' && !/["“]/.test(task.topic || '') && shown[0]?.strong && leftover(task.words, shown[0].matched);
-  if (rest) {
+  const topic = topicWords(task.words, type);
+  const rest = !many && !stopped && task.mode === 'search' && !/["“]/.test(task.topic || '') && shown[0]?.strong && leftover(task.words, [...shown[0].matched, ...(shown[0].files.some((f) => isType(f.name, type)) ? task.words.filter((w) => !topic.includes(w)) : [])]);
+  if (rest && rest.some((w) => topic.includes(w) && !/^\d+$/.test(w))) { // "1 pdf upload" is no topic: that would find any PDF
     const second = { ...parseRequest(rest.join(' ')), range: task.range, exclude: task.exclude };
     try {
       const found = second.mode === 'search' && await find(second, { ...options, limits: { searches: 2, reads: 3 } });

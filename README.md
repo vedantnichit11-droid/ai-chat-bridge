@@ -40,7 +40,7 @@ The AI replies with a code like `[[gemini: budget app]]`. That's normal. Mr Octi
 
 <p align="center"><img src="docs/octopus.png" width="600" alt="Mr Octi, the purple octopus, in all his moods: waiting, looking in ChatGPT with a green arm, in Gemini with a blue one, in Claude with an orange one, and more"></p>
 
-**Mr Octi:** he grows an extra arm for each app he is looking in: green for ChatGPT, blue for Gemini and orange for Claude. Drag him to a corner or the middle of a side. He sticks there, and his speech bubble follows. Click him for three ready-made questions, such as "Give me the latest update". You get other ones each time. They go into the message box, and you press Send. Not sure if everything works? Click him and choose **Is ChatGPT working?** While he is saying something, a click puts the bubble away, and another click brings it back. To hide him, click the extension's icon and open **Options**. You then get a plain box in the corner.
+**Mr Octi:** he grows an extra arm for each app he is looking in: green for ChatGPT, blue for Gemini and orange for Claude. Drag him to a corner or the middle of a side. He sticks there, and his speech bubble follows. Click him for three ready-made questions, such as "Latest update from Gemini", and to check that everything works. You get other ones each time. They go into the message box, and you press Send. Not sure if everything works? Click him and choose **Is ChatGPT working?** While he is saying something, a click puts the bubble away, and another click brings it back. To hide him, click the extension's icon and open **Options**. You then get a plain box in the corner.
 
 For files, tick the ones you want or click **Select all**, click **Attach and fill in**, wait for the upload, then press Send.
 
@@ -56,7 +56,7 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 | The AI says it can't see your other chats | Click Mr Octi, then **Is ChatGPT working?** (or Gemini, or Claude). He tells you what is wrong and helps you fix it. |
 | It found the wrong chat | Click **Not the right chat?** in the bubble and type words that are really in that chat, or part of the file name |
 | The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", Mr Octi offers to search it. |
-| Pictures or files are missing | Tick them in the bubble before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. |
+| Pictures or files are missing | Tick them in the bubble before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. If you ask for a kind of file, such as a PDF, and the chat has none, Mr Octi also looks at the names in your ChatGPT library. |
 | The AI wrote code in the chat, not as a file | Ask for it by kind, such as "get the CSS file from my Gemini chat". The extension turns the code into a file. |
 | A long text is cut off | A message has room for about 16,000 characters, so only the parts that fit your question are sent. Say which part you need, such as "the last question of my ACM assignment chat". If the bubble says **Too long for one message**, tick that chat to attach all of its text as a file. |
 | It missed your earliest Gemini chat | Gemini only says when a chat was last used, and lists about 1,000 chats at most. Search for a word from that chat instead. |

@@ -7,13 +7,11 @@ test('the octopus and its speech bubble', async () => {
   const r = await runPage(new URL('./bubble.html', import.meta.url).href);
   const good = 'true,true,true';
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.menu, [['ChatGPT', 'Claude'], 3, good, null], 'three questions, and nothing to type');
+  assert.deepEqual(r.menu, [3, 3, true, good, null], 'three questions and nothing else');
+  assert.deepEqual(r.apps, [true, true], 'about both apps');
   assert.deepEqual(r.closed, [false, false], 'a second click closes it');
   assert.deepEqual([r.opened40, r.repeats, r.kinds], [true, 0, 10], 'it opens every time, never with one from last time, and all of them come up');
-  assert.equal(r.together, true);
-  assert.equal(r.sameAfterApp, true, 'choosing another app keeps the questions');
   assert.deepEqual(r.back, [true, true, 3], 'Back shows them again');
-  assert.deepEqual(r.chosen, [['ChatGPT', ''], ['Claude', 'primary']]);
   assert.deepEqual(r.prompt, ['Get the files from my latest Claude chat.', false, 0, 0], 'only filled in: you press Send');
   assert.equal(r.draft[0], 'Get the files from my latest Claude chat.', 'what you typed is never changed');
   assert.match(r.draft[1], /already has text/);
@@ -30,6 +28,9 @@ test('the octopus and its speech bubble', async () => {
   assert.deepEqual([r.code, r.realFirst], [[true, false, false, true], [true, false]]);
   assert.deepEqual(r.sent, [1, true, false, 'happy']);
   assert.deepEqual(r.noZip, [[[true, false], [true, false], [false, false], [true, false]], 'No ZIP file there. The files in that chat:', true, true]);
+  assert.deepEqual(r.stray, [[['COA_Notes.pdf', false, true]], true, true, false, true], 'a PDF about something else is not offered as the answer');
+  assert.deepEqual(r.upload, [['ACM.pdf — from the files you uploaded', true, false]]);
+  assert.deepEqual(r.maybe, [[false, false], true]);
   assert.deepEqual(r.noPdf, [Array(4).fill([false, false]), 'No PDF file there. The files in that chat:', true, true]);
   assert.equal(r.asked[0], 'what was my budget in chatgpt');
   assert.match(r.asked[1], /answer my last question/);

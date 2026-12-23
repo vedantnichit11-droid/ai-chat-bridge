@@ -74,9 +74,9 @@ if (NEW) {
 if (scene === 'gemini-arrive') work = { goal: GOAL, steps: [{ site: 'chatgpt', task: '' }, { site: 'gemini', task: 'the essay', only: true }], at: 1, files: [{ name: 'dog.txt', text: 'woof', by: 'chatgpt' }], note: 'You: draw a dog', chats: {}, sent: false };
 const LATE = ['late', 'own'].includes(scene); // the message box is not the usual one, and is not there yet
 if (LATE) { composer.removeAttribute('id'); composer.hidden = true; }
-if (scene === 'arrive' || scene === 'filled' || scene === 'mixed' || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
+if (['arrive', 'filled', 'mixed', 'drop'].includes(scene) || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
 if (scene === 'back') { say('user', GOAL); say('assistant', 'Here is the HTML.'); work = { goal: GOAL, steps, at: 2, files: [file('index.html'), file('style.css')], note: '', chats: {}, path: location.pathname, sent: false }; }
-const inChat = { test: (path) => !['arrive', 'filled', 'mixed'].includes(scene) && !LATE && /team\.html/.test(path) };
+const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop'].includes(scene) && !LATE && /team\.html/.test(path) };
 </script>
 <script src="../sites/buddy.js"></script>
 <script src="../sites/team.js"></script>
@@ -221,6 +221,15 @@ else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude'
     say('assistant', 'Ready. [[claude: put everything together]]'); // it forgot the word "next"
     await until(() => text() || of('port').length);
     r.mixed = [text(), of('port').length];
+  } else if (scene === 'drop') {
+    // Work arrives, but you do something else in this tab.
+    await until(() => /Attached/.test(text()));
+    button('Close').click();
+    composer.textContent = '';
+    await ask('make my page nicer');
+    say('assistant', 'Done. [[next claude: write the CSS]]');
+    for (let i = 0; i < 80 && !text(); i++) await wait(100);
+    r.offer = [text(), bubble.querySelector('input')?.value];
   } else if (scene === 'gemini-ask') {
     // Gemini answers without the search code.
     await ask('What is my latest chatgpt chat?');

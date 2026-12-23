@@ -15,9 +15,9 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   const visible = (selector) => [...document.querySelectorAll(selector)]
     .find((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   const last = (selector) => [...document.querySelectorAll(selector)].at(-1);
-  /** The message box. If the site changed or shows another one, such as for making pictures: the lowest wide box you can type in. */
   /** The address of this chat. Gemini changes between /app/… and /u/0/app/… by itself, and that is the same chat. */
   function pathNow() { return location.pathname.replace(/^\/u\/0(?=\/)/, ''); }
+  /** The message box. If the site changed or shows another one, such as for making pictures: the lowest wide box you can type in. */
   function messageBox() {
     const known = visible(SEL.composer);
     if (known || /\/settings\b/.test(pathNow())) return known;
@@ -26,6 +26,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       && el.getBoundingClientRect().width >= 200 && getComputedStyle(el).visibility !== 'hidden'
       && !el.closest(`.initial-input-area, .initial-input-area-container, dialog, [role="dialog"], [role="search"], nav, aside, ${SEL.user}, ${SEL.reply}`)).sort((a, b) => low(b) - low(a))[0];
   }
+  const typedIn = (box) => (box ? box.value ?? box.textContent : '').trim();
   /** Gemini draws a picture of whatever you type while its Images tool is on. */
   const drawing = () => (here === 'Gemini' && [...['data-placeholder', 'placeholder', 'aria-label'].map((a) => messageBox()?.getAttribute(a)),
     messageBox()?.parentElement.querySelector(':scope > [aria-hidden="true"]')?.textContent].some((t) => /^\s*describe your image/i.test(t || ''))
@@ -73,8 +74,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     .menu button { margin: 0; padding: 6px 8px; box-shadow: 2px 2px 0 #050505; font-weight: 400; text-align: left; text-transform: none; }
     .check { margin: 0 0 6px !important; }
     .line { font-size: 11px; font-weight: 700; }
-    .apps { display: flex; gap: 6px; }
-    .apps button { margin: 0; padding: 4px 8px; font-size: 11px; box-shadow: 2px 2px 0 #050505; }
+    p:empty { display: none; }
     .bubble { width: max-content; max-width: min(300px, calc(100vw - 40px)); max-height: min(340px, 80vh); font-size: 12px; box-shadow: none; filter: drop-shadow(5px 5px 0 #ff4b18); }
     .bubble:has(label, input, ol, details) { width: 300px; }
     .bubble header { padding: 8px 12px 0; gap: 16px; background: none; color: #6b5f3f; font-size: 10px; cursor: default; touch-action: auto; }
@@ -245,27 +245,34 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
 
   // Ready-made questions for the assistant on this page. They only go into the message box: you can change them, and you press Send.
   const PROMPTS = [
-    ['Give me the latest update', (app) => `Give me a short update from my latest ${app} chat: what is done, and what is still open?`],
-    ['Continue where I stopped', (app) => `Continue my latest ${app} chat from where I stopped there.`],
-    ['Get the files', (app) => `Get the files from my latest ${app} chat.`],
-    ['Get the code and check it', (app) => `Get the code from my latest ${app} chat, find the bugs and fix them.`],
-    ['Summarize it', (app) => `Summarize my latest ${app} chat in a few bullet points.`],
-    ['Make a to-do list', (app) => `Make a to-do list from my latest ${app} chat.`],
-    ['Explain it simply', (app) => `Explain my latest ${app} chat in simple words.`],
-    ['Check it for mistakes', (app) => `Check my latest ${app} chat for mistakes and tell me what to correct.`],
-    ['What did I do yesterday?', (app) => `What did I do in ${app} yesterday?`],
-    ['Find a chat about…', (app) => `Find my ${app} chat about `],
+    [(app) => `Latest update from ${app}`, (app) => `Give me a short update from my latest ${app} chat: what is done, and what is still open?`],
+    [(app) => `Continue my ${app} chat`, (app) => `Continue my latest ${app} chat from where I stopped there.`],
+    [(app) => `Get the files from ${app}`, (app) => `Get the files from my latest ${app} chat.`],
+    [(app) => `Check the code from ${app}`, (app) => `Get the code from my latest ${app} chat, find the bugs and fix them.`],
+    [(app) => `Summarize my ${app} chat`, (app) => `Summarize my latest ${app} chat in a few bullet points.`],
+    [(app) => `To-do list from ${app}`, (app) => `Make a to-do list from my latest ${app} chat.`],
+    [(app) => `Explain my ${app} chat`, (app) => `Explain my latest ${app} chat in simple words.`],
+    [(app) => `Find mistakes in ${app}`, (app) => `Check my latest ${app} chat for mistakes and tell me what to correct.`],
+    [(app) => `Yesterday in ${app}`, (app) => `What did I do in ${app} yesterday?`],
+    [(app) => `Find a ${app} chat…`, (app) => `Find my ${app} chat about `],
   ];
   const SHOWN = 3;
-  let offered = []; // the ones in the menu
-  /** Other ones than last time, in a random order. */
+  let offered = []; // the ones in the menu: { p, app }
+  let apps = Object.values(sites); // without the ones you said you don't use
+  const findApps = () => globalThis.__acbGuide?.states().then((all) => {
+    const used = Object.keys(sites).filter((site) => all[site]?.state !== 'skipped');
+    apps = (used.length ? used : Object.keys(sites)).map((site) => sites[site]);
+  }).catch(() => {});
+  findApps();
+  /** Other ones than last time, in a random order, and about each app in turn. */
   function shuffle() {
-    const rest = PROMPTS.filter((p) => !offered.includes(p));
-    offered = Array.from({ length: SHOWN }, () => rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
+    const rest = PROMPTS.filter((p) => !offered.some((o) => o.p === p));
+    const first = Math.floor(Math.random() * apps.length);
+    offered = Array.from({ length: SHOWN }, (_, i) => ({ p: rest.splice(Math.floor(Math.random() * rest.length), 1)[0], app: apps[(first + i) % apps.length] }));
+    findApps(); // for the next time
   }
   let menuOpen = false;
   let teamBox = false; // the box is about handing work over, see below
-  let from = Object.keys(sites)[0]; // the assistant these questions are about
   /** You clicked the octopus. */
   function clicked() {
     if (menuOpen) { hide(); return; }
@@ -275,24 +282,17 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     feel('idea');
   }
   function showMenu() {
-    const apps = make('p');
-    apps.className = 'apps';
-    apps.append(...Object.keys(sites).map((word) => {
-      const b = button(sites[word], () => { from = word; showMenu(); }, word === from);
-      b.setAttribute('aria-pressed', word === from);
-      return b;
-    }));
     const menu = make('p');
     menu.className = 'menu';
-    menu.append(...offered.map(([label, prompt]) => button(label, () => usePrompt(prompt(sites[from])))));
-    panel(`Ask ${here} about my chats in:`, apps, menu, ...[Team && teamButton()].filter(Boolean), ...(Guide ? [button(`Is ${here} working?`, Guide.check)] : []));
+    menu.append(...offered.map(({ p: [label, prompt], app }) => button(label(app), () => usePrompt(prompt(app)))));
+    panel('', menu, ...[Team && teamButton()].filter(Boolean), ...(Guide ? [button(`Is ${here} working?`, Guide.check, true)] : []));
     menuOpen = true;
   }
   async function usePrompt(text) {
     const composer = messageBox();
     const copy = () => button('Copy the text', async () => { await navigator.clipboard.writeText(text); hide(); }, true);
     if (!composer) { panel(`I could not find ${here}’s message box.`, copy(), close()); return; }
-    if ((composer.value ?? composer.textContent).trim()) { panel('Your message box already has text in it. Send or clear it first.', button('Back', showMenu, true), close()); return; }
+    if (typedIn(composer)) { panel('Your message box already has text in it. Send or clear it first.', button('Back', showMenu, true), close()); return; }
     hide();
     if (!await fillIn(composer, text)) panel('I could not fill in the message box.', copy(), close());
   }
@@ -337,7 +337,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       if (msg.type === 'error') { fail(msg.text, msg.report); return; }
       stop();
       const { wanted } = msg; // you asked about a file
-      const text = compose(asks, msg);
+      const text = compose(asks, msg, null, undefined, { asked: page.asked });
       const all = msg.chats.flatMap((c) => (c.files || []).map((f) => ({ f, chat: c })));
       const files = [...all.filter((x) => x.f.fits), ...all.filter((x) => !x.f.fits)].slice(0, 10 - msg.chats.filter((c) => c.full).length); // at most ten together
       const useful = (name) => wanted || (msg.code && isCode(name));
@@ -355,7 +355,6 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     port.postMessage({ asks: asks.map((a) => ({ source: a.word, request: a.query })), account, message });
   }
 
-  /** The chat that asks. Searching again keeps it, also if you are in another chat by then. */
   /** What you wrote in a message, with its lines. Gemini also keeps a hidden copy for screen readers: "You said X" and then X again. */
   function saidIn(el) {
     const box = el?.querySelector('.query-text, [data-testid="user-prompt-content"]') || el;
@@ -367,6 +366,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     let n = 0;
     return text.slice(0, [...text.matchAll(/\S/g)].find(() => ++n > half).index).replace(/\s*you said:?\s*$/i, '').trim();
   }
+  /** The chat that asks. Searching again keeps it, also if you are in another chat by then. */
   function thisChat() {
     const said = saidIn(last(SEL.user));
     return { path: pathNow(), user: userKey(), message: HEADER.test(said) ? '' : said.slice(0, 2000) };
@@ -429,6 +429,9 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const none = !!asked && files.length > 0 && !files.some((x) => x.f.fits);
     const type = none && asked === 'ZIP' ? '' : asked;
     const there = names(asks);
+    // The right chat was found, but only other chats have a file of that kind: those are not the answer, so they stay out of the way.
+    const off = !!type && !none && chats.some((c) => c.strong) && files.some((x) => x.f.fits) && !files.some((x) => x.f.fits && x.chat.strong);
+    const near = off ? chats.filter((c) => c.strong) : chats;
     const seconds = report?.seconds;
     const details = make('details');
     const exact = make('pre');
@@ -438,7 +441,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     always.type = 'checkbox';
     label.append(always, ' Always send without asking');
     const time = seconds === undefined ? '' : ` (${seconds}s)`;
-    const found = chats.length ? `${chats.some((c) => c.strong) ? `Found${time}` : `I am not sure${time}. The closest I found`}: ${chats.map((c) => (asks.length > 1 ? `${c.title} (${c.site})` : c.title)).join(', ')}` : `No matching ${there} chats found${time}.`;
+    const found = chats.length ? `${chats.some((c) => c.strong) ? `Found${time}` : `I am not sure${time}. The closest I found`}: ${near.map((c) => (asks.length > 1 ? `${c.title} (${c.site})` : c.title)).join(', ')}` : `No matching ${there} chats found${time}.`;
     // Which files are out of date: a later one in that chat has the same name, or it is a ZIP and separate files were made after it.
     const inChatOf = (x) => files.filter((y) => y.chat === x.chat && y !== x && y.f.turn !== undefined && x.f.turn !== undefined);
     const isZip = ({ f }) => /\.(zip|rar|7z)$/i.test(f.name);
@@ -457,10 +460,10 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       const row = make('label');
       const tick = make('input');
       tick.type = 'checkbox';
-      const chosenChat = (several || best.get(chat.topic) === chat) && !f.other;
+      const chosenChat = (several || best.get(chat.topic) === chat) && !f.other && !f.maybe;
       const spare = f.text && !type && !msg.code && files.some((y) => y.chat === chat && isZip(y) && !y.f.mine); // the code is probably in that ZIP
       tick.checked = type ? f.fits && chat.strong && chosenChat && !replaced(x) : (wanted || (msg.code && isCode(f.name))) && chosenChat && !old(x) && !spare;
-      const about = `${f.size ? ` (${size(f.size)})` : ''}${manyChats ? ` — from “${chat.title}”${asks.length > 1 ? ` in ${chat.site}` : ''}${chat.used ? `, ${day(chat.used)}` : ''}` : ''}${f.text ? ' — code from the chat' : ''}${replaced(x) ? ' (older version)' : f.other ? ' (another file with this name)' : ''}`;
+      const about = `${f.size ? ` (${size(f.size)})` : ''}${f.uploaded ? ' — from the files you uploaded' : manyChats ? ` — from “${chat.title}”${asks.length > 1 ? ` in ${chat.site}` : ''}${chat.used ? `, ${day(chat.used)}` : ''}` : ''}${f.text ? ' — code from the chat' : ''}${replaced(x) ? ' (older version)' : f.other ? ' (another file with this name)' : ''}`;
       if (!isPicture(f)) { row.append(tick, ` ${f.name}${about}`); return { f, chat, tick, row }; }
       // A picture: its name, until the picture itself is there.
       row.className = 'tile';
@@ -473,7 +476,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     // Chats that are too long for a message can go along as a text file. That starts ticked if the part you want was cut off.
     const mainOf = new Map();
     for (const c of chats) if (c.strong && !mainOf.has(c.topic)) mainOf.set(c.topic, c);
-    const texts = chats.filter((c) => c.full).map((chat, i, list) => {
+    const texts = near.filter((c) => c.full).map((chat, i, list) => {
       const row = make('label');
       const tick = make('input');
       tick.type = 'checkbox';
@@ -490,7 +493,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       texts.filter(isOn).forEach((t) => { if (from.size) from.add(t.chat); });
       const files = chosen();
       const onlyPictures = type === 'picture' && files.length > 0 && files.every(isPicture) && !failed.length && !/\b(?:what|why|how|when|which|said|say|says|tell|explain|prompt|text|discuss\w*|talk\w*)\b/i.test(page.message || '');
-      return compose(asks, msg, from.size ? [...from] : null, new Map(texts.filter(isOn).map((t) => [t.chat, t.f.name])), { asked: page.asked, pictures: onlyPictures ? files.length : 0 });
+      return compose(asks, { ...msg, chats: near }, from.size ? [...from] : null, new Map(texts.filter(isOn).map((t) => [t.chat, t.f.name])), { asked: page.asked, pictures: onlyPictures ? files.length : 0 });
     };
     const go = button('', async () => {
       if (always.checked) await chrome.storage.local.set({ autoSend: true });
@@ -538,15 +541,22 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const name = () => { allButtons.forEach((update) => update()); exact.textContent = text(); go.textContent = chosen().length ? `Attach ${chosen().length} and fill in` : `Send to ${here}`; };
     [...ticks, ...texts].forEach((t) => t.tick.addEventListener('change', name));
     let fileRows = [];
-    const main = ticks.filter((t) => (none ? !t.f.web : type ? t.f.fits : wanted || msg.code)); // you did not ask for files, so they stay out of the way
-    const rest = ticks.filter((t) => !main.includes(t));
-    if (main.length) fileRows = [make('strong', none ? `No ${asked} file there. The files in ${manyChats ? 'these chats' : 'that chat'}:` : type === 'picture' ? 'Pictures in these chats:' : type ? `${type} files in these chats:` : 'Files in these chats:'), ...show(main)];
+    const main = off ? [] : ticks.filter((t) => (none ? !t.f.web : type ? t.f.fits : wanted || msg.code)); // you did not ask for files, so they stay out of the way
+    const stray = off ? ticks.filter((t) => t.f.fits) : [];
+    const rest = ticks.filter((t) => !main.includes(t) && !stray.includes(t));
+    if (main.length) fileRows = [make('strong', none ? `No ${asked} file there. The files in ${manyChats ? 'these chats' : 'that chat'}:` : main.every((t) => t.f.maybe) ? `Is it ${main.length > 1 ? 'one of these' : 'this'}?` : type === 'picture' ? 'Pictures in these chats:' : type ? `${type} files in these chats:` : 'Files in these chats:'), ...show(main)];
     else if (wanted && chats.length) {
       const copy = button('Copy report', async () => {
         await navigator.clipboard.writeText(JSON.stringify({ ...report, version: chrome.runtime.getManifest().version }, null, 2));
         copy.textContent = 'Copied';
       });
-      fileRows = [make('p', `I found no ${asked ? `${asked} file` : 'files'} in these chats. Is it in another chat? Then use “Not the right chat?” below. You can also download it in ${there} and drag it in here.`), copy];
+      fileRows = [make('p', `I found no ${asked ? `${asked} file` : 'files'} ${off ? 'about this' : 'in these chats'}. Is it in another chat? Then use “Not the right chat?” below. You can also download it in ${there} and drag it in here.`), copy];
+    }
+    if (stray.length) {
+      const more = make('details');
+      more.append(make('summary', `${type === 'picture' ? 'Pictures' : `${type} files`} in other chats (${stray.length})`), ...show(stray));
+      more.addEventListener('toggle', () => { if (more.open) load(stray); });
+      fileRows.push(more);
     }
     if (rest.length) { // you asked for one kind, so the others stay out of the way
       const more = make('details');
@@ -800,8 +810,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       if (kept) location.assign(page.path);
       else panel('I could not go back. Open the chat that asked yourself, then click Send.', button('Send', () => deliver(text, page, files), true), ...extra, close());
     };
-    const composer = visible(SEL.composer);
-    const draft = !!(composer?.value ?? composer?.textContent ?? '').trim();
+    const draft = !!typedIn(messageBox());
     if (!ask && !draft) { go(); return; }
     panel(`The results are for another chat.${draft ? ' You have typed something here that is not sent yet, and going back may lose it.' : ''}`, button('Go back and send', go, true), ...extra, close());
   }
@@ -840,8 +849,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       feel('dizzy');
     };
     if (!composer) { stuck(`I could not find ${here}’s message box.`); return; }
-    const content = () => (composer.value ?? composer.textContent).trim();
-    if (content()) { retry('Your message box already has text in it. Send or clear it first.'); return; }
+    if (typedIn(composer)) { retry('Your message box already has text in it. Send or clear it first.'); return; }
 
     if (files.length) { await deliverFiles(text, page, files); return; }
 
@@ -850,7 +858,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     if (!await fillIn(composer, text)) { stuck('I could not fill in the message box.'); return; }
 
     const before = userKey();
-    const sent = () => userKey() !== before || !HEADER.test(content());
+    const sent = () => userKey() !== before || !HEADER.test(typedIn(composer));
     arm();
     let clicked = false;
     for (let i = 0; i < 40 && !clicked; i++) { // the button can stay off while a reply is finishing
@@ -987,7 +995,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const text = answer()?.textContent.trim() || '';
     if (SETUP.test(saidLast())) return false; // it only saves the instructions
     const codes = command ? [] : Team.codes(text); // the assistant says who is next
-    if ((!team || (team.sent && !onTeamChat(key))) && codes.some((c) => c.site !== me) && planned === key && later !== key && !Team.MARK.test(saidLast())) {
+    if ((!team || !onTeamChat(key)) && codes.some((c) => c.site !== me) && planned === key && later !== key && !Team.MARK.test(saidLast())) {
       begin(goalOf(saidLast()), '', []);
     }
     if (!team) return false;
@@ -1006,7 +1014,10 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     }
     // A new chat gets its address after a while, and sometimes a temporary one first.
     if (team.path !== pathNow() && inChat.test(pathNow()) && key === team.user) { team.path = pathNow(); keepTeam(); }
-    if (!onTeamChat(key)) return false;
+    if (!onTeamChat(key)) { // you went to another chat, so work cannot be handed over from here
+      if (teamBox) hide();
+      return false;
+    }
     const mine = key === team.user;
     if (command && mine && team.at > 0 && command.some((a) => (team.steps[team.at + 1] ? a.word === team.steps[team.at + 1].site : team.steps.some((s) => s.site === a.word)))) command = null; // it means "next": the message it got says not to search
     if (command && !(mine && team.steps[1]?.only)) { // if you only want to hand it over, a search is a mistake
@@ -1092,25 +1103,11 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     feel('dizzy');
   }
 
-  /** The assistant that you, or the answer, want to give something to: "you can upload it to Gemini". */
-  function handTo() {
-    const said = saidLast();
-    if (HEADER.test(said) || SETUP.test(said)) return undefined;
-    const GIVE = /\b(?:hand|give|send|pass|transfer|move|share|upload|forward|continue|finish)\b[^.!?\n]{0,80}\b(?:to|into|in|with)\s+(chat ?gpt|gpt|gemini|claude)\b/i;
-    const name = (said.match(GIVE) || (answer()?.textContent || '').slice(-1500).match(GIVE))?.[1].toLowerCase();
-    return name && Object.keys(sites).find((site) => site === (/gpt/.test(name) ? 'chatgpt' : name));
-  }
-
-  /** In the menu, only if there is something to hand over: the next step, or this chat. In a new chat: start something together. */
+  /** In the menu, only while work is waiting to be handed over. */
   function teamButton() {
     if (team?.sent && onTeamChat(userKey()) && answer()) return button('Next step', () => offerNext(), true);
     if (!team && handed?.path === pathNow() && handed.key === userKey()) return button('Hand over again', () => { team = handed.team; keepTeam(); offerNext(); }, true);
-    if (inChat.test(pathNow()) && answer()) {
-      const site = handTo();
-      return site ? button(`Hand this chat to ${sites[site]}`, () => { begin(saidLast(), '', [{ site, task: '' }]); offerNext(); }, true) : null;
-    }
-    const others = Object.values(sites);
-    return button('Build something together', () => usePrompt(`Create a … website together with ${others.join(' and ')}. You do the HTML, let ${others[0]} do the CSS and let ${others[1]} do the JavaScript. Start now, with only your own part. When it is done, end your answer with this line: [[next ${others[0].toLowerCase()}: the CSS]]`), true);
+    return null;
   }
 
   /** Work was handed to this page: fills in the message. */
@@ -1151,7 +1148,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const there = team.path ? team.files.filter((f) => f.from === me && Team.isPicture(f)) : []; // back in the chat where these pictures are
     const files = withFiles ? team.files.filter((f) => !there.includes(f)) : [];
     const text = Team.compose({ ...team, files, there });
-    if (!composer || (composer.value ?? composer.textContent).trim()) {
+    if (!composer || typedIn(composer)) {
       panel('Your message box already has text in it. Clear it, then click Fill in.', button('Fill in', () => fillWork(withFiles), true), close());
       return;
     }
@@ -1172,7 +1169,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   // It may look in Google Drive instead, or say that it cannot see other chats. If you clearly asked for something from
   // another assistant, offer to search there. Nothing is searched until you click.
   const NAME = { chatgpt: '(?:chat ?gpt|gpt)', gemini: 'gemini', claude: 'claude' };
-  const NOISE = new RegExp(`\\b(?:can|could|would|will|u|you|please|pls|plz|i|me|my|the|a|an|of|to|for|from|in|on|with|by|which|that|import|get|find|search|fetch|bring|take|open|show|give|send|use|check|look|read|grab|pull|copy|attach|make|did|do|is|are|was|have|had|want|need|what|made|created|wrote|gave|told|got|this|like|one|about|talking|just|it|now|se|ki|ka|ke|ko|mein|mai|lao|laao|lana|dhundo|nikalo|karo|karke|kar|mera|meri|mere|wala|wali|wale|hai|tha|thi|summari[sz]e|continue|compare|chats?|conversations?|${Object.values(NAME).join('|')})(?:['’]?s)?\\b`, 'gi');
+  const NOISE = new RegExp(`\\b(?:can|could|would|will|u|you|please|pls|plz|i|me|my|the|a|an|of|to|for|from|in|on|with|by|which|that|import|get|find|search|fetch|bring|take|open|show|give|send|use|check|look|read|grab|pull|copy|attach|make|did|do|is|are|was|have|had|want|need|what|made|created|wrote|gave|told|say|said|suggest(?:ed)?|recommend(?:ed)?|got|this|like|one|about|talking|just|it|now|se|ki|ka|ke|ko|mein|mai|lao|laao|lana|dhundo|nikalo|karo|karke|kar|mera|meri|mere|wala|wali|wale|hai|tha|thi|summari[sz]e|continue|compare|chats?|conversations?|${Object.values(NAME).join('|')})(?:['’]?s)?\\b`, 'gi');
 
   /** Which assistants you asked about, and words to search for: a list like the one in currentCommand, or null. */
   function meantSearch(said) {
@@ -1180,9 +1177,9 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       .replace(/\s+/g, ' ').trim().slice(0, 500);
     if (/^(how|why)\b/i.test(message) || /\bapis?\b/i.test(message)) return null; // about the apps, not about your chats
     const direct = Object.keys(sites).filter((word) => new RegExp(
-      `\\b(?:from|in|on|by|with)\\s+(?:(?:my|the|a|an|our|that|this|old|last|latest|recent|newest|earliest|first|previous|other)\\s+)*${NAME[word]}\\b`
+      `\\b(?:from|in|on|by|with)\\s+(?:(?:my|the|a|an|our|that|this|old|last|latest|recent|newest|earliest|first|previous|other)\\s+)*${NAME[word]}\\b(?!['’]?s?\\s+(?:style|apis?)\\b)`
       + `|\\b(?:ask|asked|told)\\s+${NAME[word]}\\b`
-      + `|\\b${NAME[word]}(?:['’]?s)?\\s+(?:chats?|conversations?|files?|made|created|wrote|gave|generated|built|has|had)\\b`
+      + `|\\b${NAME[word]}(?:['’]?s)?\\s+(?:chats?|conversations?|files?|made|created|wrote|gave|generated|built|say|said|suggest(?:ed)?|recommend(?:ed)?|(?<!\\blike\\s+\\S+\\s+)ha[sd])\\b(?!\\s+by\\b)`
       + `|\\b${NAME[word]}\\s+(?:se|ki|ka|ke|mein|wala|wali|wale)\\b`, 'i').test(message)); // "ChatGPT se" is "from ChatGPT"
     if (!direct.length) return null;
     // "in Gemini and Claude" is both.
@@ -1194,7 +1191,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const part = parts.find((p) => words.some((w) => new RegExp(`\\b${NAME[w]}\\b`, 'i').test(p))) || message;
     const query = part.replace(NOISE, ' ').replace(/[^\p{L}\p{M}\p{N}\s+#._-]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:and|or)\b\s*|\s*\b(?:and|or)$/gi, '').split(' ').slice(0, 8).join(' ');
     // "I just created it": the newest one
-    const recent = /\b(?:just|recently)\s+(?:now\s+)?(?:created|made|generated|did|finished|wrote|built|drew|got)\b/i.test(message) && query && !/\b(?:latest|newest|last|recent|earliest|oldest|first)\b/i.test(query);
+    const recent = /\b(?:just|recently)\s+(?:now\s+)?(?:i\s+)?(?:created|made|generated|did|finished|wrote|built|drew|got)\b/i.test(message) && query && !/\b(?:latest|newest|last|recent|earliest|oldest|first)\b/i.test(query);
     return words.map((word) => ({ word, query: recent ? `latest ${query}` : query || 'latest' }));
   }
 

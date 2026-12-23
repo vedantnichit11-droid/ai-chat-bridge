@@ -45,6 +45,20 @@
     try { return decodeURIComponent(path); } catch { return path; } // a name with a real % in it, such as "100%.pdf"
   }
 
+  const FILE_ID = /^file[-_][\w-]{8,}$/;
+  /** Files an answer quotes from. You may have uploaded them in another chat, so they are not attached to this one. */
+  function citedFiles({ author, metadata = {} }, chat) {
+    const found = new Map();
+    const look = (value, depth) => {
+      if (!value || typeof value !== 'object' || depth > 8) return;
+      const [id, name] = [value.file_id ?? value.id, value.name ?? value.file_name ?? value.title];
+      if (FILE_ID.test(id) && /\.\w{1,8}$/.test(name)) found.set(id, { chat, id, name, size: value.size ?? value.file_size_bytes, cited: true });
+      Object.values(value).forEach((v) => look(v, depth + 1));
+    };
+    if (author?.role === 'assistant') look({ ...metadata, attachments: null }, 0);
+    return [...found.values()];
+  }
+
   /** Pictures and files in a message: ones you uploaded, and ones ChatGPT made. */
   function filesOf(message, chat) {
     const files = new Map();
@@ -61,7 +75,7 @@
         files.set(path, { chat, message: message.id, path, name: path.split('/').pop() });
       }
     }
-    return [...files.values(), ...webPictures(message).map((p) => ({ chat, ...p }))];
+    return [...files.values(), ...citedFiles(message, chat).filter((f) => !files.has(f.id)), ...webPictures(message).map((p) => ({ chat, ...p }))];
   }
 
   // Pictures from the web in an answer. The text only has <AsyncImage query="red panda"/>, the addresses are next to it.
@@ -119,7 +133,7 @@
   /** ChatGPT lays out some answers with its own tags, such as <row> and <icon/>. Code is left as it is. */
   const untag = (text) => text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part
     : part.replace(PICTURE_TAG, (tag) => (subject(tag) ? `[picture: ${subject(tag)}]` : '[pictures]'))
-      .replace(/<\/?(?:row|col|box|icon|text|Cite|badge|divider|grid|grid-item|flow|flow-item|card|carousel|WritingBlock)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
+      .replace(/<\/?(?:row|col|box|icon|text|Cite|FileCite|badge|divider|grid|grid-item|flow|flow-item|card|carousel|WritingBlock)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
 
   /** A long text ChatGPT wrote in canvas, or its changes to one. It is sent to a tool as JSON, not as a normal reply. */
   function canvasText({ recipient, content }) {
@@ -138,7 +152,7 @@
     const role = message?.author?.role;
     if (!role || message.metadata?.is_visually_hidden_from_conversation) return null;
     const files = filesOf(message, chat);
-    const names = files.filter((f) => !f.web).map((f) => `[file: ${f.name}]`).join('\n');
+    const names = files.filter((f) => !f.web && !f.cited).map((f) => `[file: ${f.name}]`).join('\n');
     // Pictures ChatGPT made are in a tool message.
     if (role === 'tool' && files.length) return { role: 'ChatGPT', text: names, files };
     if (role !== 'user' && role !== 'assistant') return null;
@@ -164,7 +178,11 @@
         messages.unshift(chat.mapping[at].message);
       }
     }
-    return Array.isArray(messages) ? messages.map((m) => toTurn(m, id)).filter(Boolean) : [];
+    const turns = Array.isArray(messages) ? messages.map((m) => toTurn(m, id)).filter(Boolean) : [];
+    // A file that several answers quote from is still one file.
+    const seen = new Set(turns.flatMap((t) => t.files || []).filter((f) => !f.cited).map((f) => f.id));
+    for (const t of turns) if (t.files) t.files = t.files.filter((f) => !f.cited || (!seen.has(f.id) && seen.add(f.id)));
+    return turns;
   }
 
   // ---- Downloading a file you chose. It is held in this page's memory and handed over in parts. ----
@@ -176,7 +194,8 @@
     const c = encodeURIComponent(chat);
     const tries = path
       ? [`/conversation/${c}/interpreter/download?message_id=${encodeURIComponent(message)}&sandbox_path=${encodeURIComponent(path)}`]
-      : [`/files/download/${encodeURIComponent(id)}?conversation_id=${c}`, `/conversation/${c}/attachment/${encodeURIComponent(id)}/download`];
+      : [...(chat ? [`/files/download/${encodeURIComponent(id)}?conversation_id=${c}`, `/conversation/${c}/attachment/${encodeURIComponent(id)}/download`] : [`/files/download/${encodeURIComponent(id)}`]),
+        `/files/${encodeURIComponent(id)}/download`];
     for (const t of tries) {
       try {
         const { download_url: url } = await get(t);
@@ -221,6 +240,13 @@
     async recent() {
       const { items } = await get('/conversations?offset=0&limit=28&order=updated&is_archived=false');
       return (items || []).map(toChat);
+    },
+    /** The files you uploaded, in any chat. ChatGPT shows them under "Library". */
+    async library(from) {
+      const { items, cursor, next_cursor: next = cursor } = await get(`/files/library/nodes${from ? `?cursor=${encodeURIComponent(from)}` : ''}`);
+      if (!Array.isArray(items)) throw new Error('unknown list');
+      return { files: items.filter((f) => FILE_ID.test(f?.file_id) && (f.name || f.file_name))
+        .map((f) => ({ id: f.file_id, name: f.name || f.file_name, size: f.file_size_bytes ?? f.size, chat: f.origination_thread_id || '' })), next: next || null };
     },
     /** One page of all your chats, to find the oldest. `total` in the reply is not the real number, so go on until a page is not full. */
     async list(from) {

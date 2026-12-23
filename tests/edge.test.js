@@ -14,14 +14,14 @@ const DAY = 86400000;
 const listeners = {};
 const on = (name) => ({ addListener: (f) => { listeners[name] = f; } });
 let site; // { method: (...args) => value }, for the site being asked
-const always = { recent: async () => [], layout: () => [] }; // every site script has these. Without an answer, the search waits for them
+const always = { recent: async () => [], layout: () => [], library: () => ({ files: [], next: null }) }; // every site script has these. Without an answer, the search waits for them
 let calls = [];
 let home;
 globalThis.chrome = {
   storage: { local: { get: async () => ({ accounts: { 1: { name: 'Asha', email: 'asha@example.com' } } }) }, session: { get: async () => ({}), set: async () => {} } },
   runtime: { onInstalled: on('installed'), onConnect: on('connect'), onMessage: { addListener: (f) => { (listeners.messages ??= []).push(f); } } },
   tabs: {
-    query: async ({ url }) => { home = url.replace('*', ''); return [{ id: 1, status: 'complete' }]; },
+    query: async ({ url }) => { home = [url].flat()[0].replace('*', ''); return [{ id: 1, status: 'complete' }]; },
     get: async () => ({ id: 1, status: 'complete', url: home }),
     create: async () => { throw new Error('no page should be opened'); },
     remove: async () => {},
@@ -315,6 +315,46 @@ test('a ZIP whose chat uses other words is offered too, and the best match stays
   assert.equal((await ask('simple portfolio zip', { files: true })).chats.length, 1, 'what was found is kept');
   site.recent = async () => assert.fail('only for questions about a kind of file');
   assert.equal((await ask('simple portfolio')).chats.length, 1);
+});
+
+test('"get the original pdf": the file you uploaded, not a PDF from another subject', async () => {
+  // The real case: the COA chat has "1", "pdf" and "uploaded", which is three of the five words.
+  const acm = 'can you give questions from the acm assignment i had uploaded';
+  const coa = 'teach me module 1 of coa, I uploaded the notes';
+  const upload = (n, name, more = {}) => ({ id: `file_0000000${n}`, name, size: 9, chat: '', ...more });
+  const base = { search: async () => [chat(1, 'Teach COA Module 1', 9), chat(2, 'ACM Assignment Questions', 8)], recent: async () => [],
+    read: async (n) => (n === id(1) ? { ...page(n, coa), turns: [{ role: 'You', text: `${coa}\n[file: COA_Unit_1_Notes.pdf]`, files: [{ id: 'coa', name: 'COA_Unit_1_Notes.pdf' }] }] } : page(n, acm)) };
+  const get = async (files, request = 'ACM Assignment 1 pdf upload') => {
+    site = { ...base, library: typeof files === 'function' ? files : async () => ({ files, next: null }) };
+    const r = await ask(request, { source: 'chatgpt', message: 'can you also get the pdf? like the original pdf?' });
+    assert.equal(r.type, 'done', r.text);
+    assert.ok(count('read') + count('library') <= 10 && count('search') <= 8, 'inside the limit for one question');
+    return r;
+  };
+  const pdfs = (r) => r.chats.map((c) => [c.title, c.strong, c.files.filter((f) => f.fits).map((f) => [f.name, !!f.maybe])]);
+  const found = await get([upload(1, 'COA_Unit_1_Notes.pdf'), upload(2, 'ACM_Assignment1 (2).pdf'), upload(3, 'ACM Assignment.docx')]);
+  assert.deepEqual(pdfs(found), [['ACM Assignment Questions', true, [['ACM_Assignment1 (2).pdf', false]]]]);
+  assert.equal(count('library'), 1);
+  // Its name says nothing, but it was uploaded in that chat.
+  assert.deepEqual(pdfs(await get([upload(1, 'scan.pdf', { chat: id(2) }), upload(2, 'other.pdf')]))[0], ['ACM Assignment Questions', true, [['scan.pdf', false]]]);
+  // Two that fit as well: you choose.
+  assert.deepEqual(pdfs(await get([upload(1, 'ACM unit 2.pdf'), upload(2, 'ACM unit 3.pdf')]))[0][2], [['ACM unit 2.pdf', true], ['ACM unit 3.pdf', true]]);
+  // Not there, or the library does not answer: the COA file is not called a match.
+  for (const files of [[], async () => error('http_404'), async () => error('rate_limit')]) {
+    const r = await get(files);
+    assert.deepEqual(pdfs(r)[0], ['ACM Assignment Questions', true, []]);
+    assert.ok(r.chats.slice(1).every((c) => !c.strong));
+  }
+  // A chat that does not say "1" either.
+  const plain = await get([], 'ACM Assignment 7 pdf upload');
+  assert.ok(plain.chats.slice(1).every((c) => !c.strong));
+  // On the second page of the library.
+  const paged = await get(async (from) => (from ? { files: [upload(5, 'acm-assignment-1.pdf')], next: null } : { files: [upload(1, 'x.pdf')], next: 'p2' }));
+  assert.equal(pdfs(paged)[0][2][0][0], 'acm-assignment-1.pdf');
+  // No chat about it at all.
+  base.search = async () => [];
+  const alone = await get([upload(2, 'Physics lab manual.pdf')], 'physics lab manual pdf');
+  assert.deepEqual(pdfs(alone)[0], ['Files I uploaded', true, [['Physics lab manual.pdf', false]]]);
 });
 
 test('which kind of file you asked for', () => {
@@ -689,11 +729,17 @@ test('what someone likes: "loves" is the same, "something like this" is not', as
 
 test('Mr Octi: new people meet him in ChatGPT, and he can check whether your chats can be read', async () => {
   const opened = [];
+  const notes = [];
   const { create } = chrome.tabs;
+  const { executeScript } = chrome.scripting;
   chrome.tabs.create = async ({ url }) => { opened.push(url); };
+  chrome.scripting.executeScript = async ({ args }) => { notes.push(args?.[0]); };
   listeners.installed({ reason: 'update', previousVersion: '0.22.0' });
   listeners.installed({ reason: 'install' });
-  chrome.tabs.create = create;
+  await wait(20);
+  Object.assign(chrome.tabs, { create });
+  Object.assign(chrome.scripting, { executeScript });
+  assert.deepEqual(notes, ['Mr Octi was updated.', 'Mr Octi is here.'], 'pages that were already open');
   assert.deepEqual(opened, ['https://chatgpt.com/']);
   const health = (which) => new Promise((resolve) => { listeners.messages.forEach((f) => f({ type: 'health', site: which }, { tab: { id: 1, url: 'https://gemini.google.com/u/2/app' } }, resolve)); });
   for (const which of ['chatgpt', 'gemini', 'claude']) {

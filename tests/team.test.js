@@ -33,6 +33,11 @@ test('reading who does what', () => {
     ['make a landing page html only, then send it to claude to add css', '', 'claude: add css'], ['make the html and transfer the css part to claude', '', 'claude: the css part'], ['make a site html banao aur css claude ko do', '', 'claude: css'],
     ['make a site and let claude do the css using the extension', '', 'claude: the css'],
     ['make a site. let claude do the css and let claude do the icons', '', 'claude: the css and the icons'],
+    ['draw a cat and hand it over to gemini to add a hat', '', 'gemini: add a hat'], ['generate a picture of a car then give it to gemini', '', 'gemini: '],
+    ['make a game and pass it on to claude', '', 'claude: '], ['make a site and let CLAUDE do the CSS!!!', '', 'claude: the CSS'],
+    ['make a site\n- html: you\n- css: claude\n- js: gemini', 'html', 'claude: css', 'gemini: js'], ['create a site. HTML - you, CSS - claude, JS - gemini', 'HTML', 'claude: CSS', 'gemini: JS'],
+    ['build a site: 1. you html 2. claude css 3. gemini js', 'html', 'claude: css', 'gemini: js'], ['create a logo, chatgpt then gemini then claude', '', 'gemini: ', 'claude: '],
+    ['make a site and don’t use too many colors, let claude do the css', '', 'claude: the css'], ['make a site, why not let claude do the css', '', 'claude: the css'],
   ]) assert.deepEqual(short(m), want, m);
   assert.deepEqual(short(GOAL.replace('Claude', 'ChatGPT'), 'claude'), ['the HTML', 'chatgpt: the CSS', 'gemini: the JavaScript']);
 });
@@ -66,6 +71,9 @@ test('ordinary questions about other assistants are not a plan', () => {
     'can bundle everything up and fix the bugs and finally make zip for the bulletin board website take the files from gemini', 'Create an app where you can ask claude to do tasks', 'you write a prompt for claude to write css', 'build a chrome extension to let claude write my emails', 'make a website that lets users ask gemini to create pictures',
     'make a script so i can have gemini check my grammar', 'write a story where claude does magic and gemini makes tea', 'write a page about text made by claude',
     'write a post: Claude does great code', 'How can I let Claude write code?',
+    'create a portfolio but dont hand it over to claude', 'make a site, but do not let claude do the css', 'make a site and never give it to gemini', // you said no
+    'make a chart that shows claude > chatgpt > gemini in speed', 'make a meme: is gemini > claude', 'write a post about how claude > gpt', 'write a tweet: chatgpt can do math and claude can write',
+    'draw a chart of claude and gemini users', 'generate a picture of a robot that looks like claude',
     compose({ goal: GOAL, steps: [{ site: 'chatgpt', task: 'x' }, { site: 'claude', task: 'y' }], at: 1 })]) assert.equal(plan(m, 'chatgpt'), null, m);
 });
 
@@ -109,6 +117,17 @@ test('it ends at the last assistant you name, and comes back only if you say so'
   assert.match(last, /Your part now: the JS\.\nKeep the names[^]*You are the last one: after your part, put everything together[^]*do not add a line that passes it on/);
   assert.doesNotMatch(last, /\[\[|Do only/);
   assert.match(compose({ goal: 'x', steps, at: 2, files: [{ name: 'picture' }] }), /give me the finished picture/);
+});
+
+test('back to the first chat: only if you mean it, and without leftovers', () => {
+  assert.deepEqual(short('hand the css to claude then come back to chatgpt'), ['', 'claude: the css', 'chatgpt: last']);
+  assert.deepEqual(short('make a contact form, let claude do the css, it should send mails to you').slice(-1), ['claude: the css, it should send mails to you'], 'the form sends mails, not the assistant');
+});
+
+test('codes that are written a little differently', () => {
+  assert.deepEqual(codes('Done. [[NEXT GPT: test it]]'), [{ site: 'chatgpt', task: 'test it' }]);
+  assert.deepEqual(codes('Done. [[next claude: fix items[0] in app.js]]'), [{ site: 'claude', task: 'fix items[0] in app.js' }]);
+  assert.deepEqual(codes('[[next claude: the CSS]] [[next gemini: the JS]]').map((c) => c.task), ['the CSS', 'the JS'], 'two codes stay two');
 });
 
 test('an assistant says who is next', () => {
@@ -236,6 +255,30 @@ test('a picture that another assistant changed: only that one comes back', async
   did.splice(0);
 });
 
+test('several pictures without a name in one answer all go along, older ones do not', async () => {
+  const gpt = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/c/cats' };
+  tabs = [gpt];
+  const p = (id) => ({ name: 'picture', id, chat: 'cats' });
+  sites = { __acbChatGPT: chat({ role: 'You', text: 'draw a cat' }, { role: 'ChatGPT', text: 'One.', files: [p('old')] },
+    { role: 'You', text: 'draw two better ones' }, { role: 'ChatGPT', text: 'Two.', files: [p('a'), p('b')] }) };
+  const job = { goal: 'x', steps: [{ site: 'chatgpt', task: '' }, { site: 'claude', task: 'hats' }], at: 0, files: [] };
+  assert.deepEqual(await tell({ type: 'team-next', team: job, from: 'chatgpt', path: '/c/cats' }, gpt), { ok: true });
+  assert.deepEqual(kept.team50.files.map((f) => [f.name, f.id]), [['picture', 'a'], ['picture (2)', 'b']]);
+  // Claude has them as "picture.png" and "picture (2).png", and those are not new. Its own picture replaces nothing with another name.
+  const claude = { id: 50, windowId: 1, index: 1, status: 'complete', url: 'https://claude.ai/chat/ab-1' };
+  tabs = [gpt, claude];
+  sites = { __acbClaude: chat({ role: 'You', text: `${MARK.source.replace('\\', '')} go`, files: [{ name: 'picture.png', id: '1' }, { name: 'picture (2).png', id: '2' }] }, { role: 'Claude', text: 'Hats.', files: [{ name: 'hats.png', id: '3' }] }) };
+  assert.deepEqual(await tell({ type: 'team-next', team: { ...job, steps: [...job.steps, { site: 'gemini', task: '' }], at: 1, files: kept.team50.files }, from: 'claude', path: '/chat/ab-1' }, claude), { ok: true });
+  assert.deepEqual(kept.team60.files.map((f) => [f.name, f.by]), [['hats.png', 'claude'], ['picture', 'chatgpt'], ['picture (2)', 'chatgpt']]);
+  // One new picture without a name takes the place of all the old ones.
+  tabs = [{ id: 70, windowId: 1, index: 0, status: 'complete', url: 'https://gemini.google.com/app/cc' }];
+  sites = { __acbGeminiApi: chat({ role: 'You', text: 'go' }, { role: 'Gemini', text: '(picture)', files: [{ name: 'picture', url: 'https://lh3.googleusercontent.com/n', picture: true }] }) };
+  assert.deepEqual(await tell({ type: 'team-next', team: { ...job, steps: [{ site: 'chatgpt' }, { site: 'gemini' }, { site: 'claude', task: '' }], at: 1, files: [{ name: 'picture', id: 'a', by: 'chatgpt' }, { name: 'picture (2)', id: 'b', by: 'chatgpt' }] }, from: 'gemini', path: '/app/cc' }, tabs[0]), { ok: true });
+  assert.deepEqual(kept.team50.files.map((f) => [f.name, f.by]), [['picture', 'gemini']]);
+  assert.match(compose({ ...job, steps: [...job.steps, { site: 'chatgpt', last: true }], at: 2, files: [p('a'), p('b')] }), /Claude made the attached pictures\. If they are what I asked for/);
+  did.splice(0);
+});
+
 test('when work cannot be handed over', async () => {
   const tab = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/' };
   tabs = [tab];
@@ -283,6 +326,13 @@ test('the page: the assistant says who is next', async () => {
   assert.equal(r.setup, '', 'the setup text also has such a code');
 });
 
+test('the page: work you did not send does not get in the way of the next one', async () => {
+  const r = await page('drop');
+  assert.equal(r.error, undefined);
+  assert.match(r.offer[0], /^ChatGPT is done\. Next and last, Claude does:/);
+  assert.equal(r.offer[1], 'write the CSS');
+});
+
 test('the page: work that comes back quickly, and a code without "next"', async () => {
   const [a, b] = await Promise.all([page('again'), page('mixed')]);
   assert.deepEqual([a.error, b.error], [undefined, undefined]);
@@ -295,10 +345,10 @@ test('the page: work that comes back quickly, and a code without "next"', async 
   assert.equal(b.mixed[1], 0, 'it does not search for the work');
 });
 
-test('the page: the menu offers to hand the chat over only if there is a reason', async () => {
+test('the page: the menu stays simple when no work is waiting', async () => {
   const r = await page('menu');
   assert.equal(r.error, undefined);
-  assert.deepEqual([r.plain, r.useful], [[], ['Hand this chat to Gemini']]);
+  assert.deepEqual([r.plain, r.useful], [[], []]);
 });
 
 test('the page: handing over, also if the assistant searches instead', async () => {

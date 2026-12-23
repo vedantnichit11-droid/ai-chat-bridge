@@ -81,6 +81,16 @@ document.write(`<script src="../sites/${{ chatgpt: 'chatgpt', gemini: 'gemini-as
     await wait(600);
     click();
     if (SCENE === 'menu') return;
+    if (SCENE === 'simple') {
+      const all = () => [...bubble.querySelectorAll('button')].map((b) => b.textContent);
+      r.buttons = all().length;
+      r.last = [all().at(-1), button('Is ').className];
+      saved.setup[OTHER] = { state: 'skipped' }; // you don't use that one
+      click(); click(); await wait(300); click(); click();
+      r.other = all().filter((b) => b.includes(Guide.NAME[OTHER])).length;
+      document.getElementById('out').textContent = JSON.stringify(r);
+      return;
+    }
     if (SCENE === 'paste') delete saved.setup[APP];
     await press('Is ' + NAME);
     if (SCENE === 'check') return;

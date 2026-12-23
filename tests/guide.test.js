@@ -2,6 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPage } from './browser.js';
+
+test('a click on Mr Octi: three questions and "Is it working?", and nothing about an app you don’t use', async () => {
+  const r = await runPage(`${new URL('./guide.html', import.meta.url).href}?simple`);
+  assert.deepEqual(r, { buttons: 4, last: ['Is ChatGPT working?', 'primary'], other: 0 });
+});
 import '../sites/guide.js';
 
 const { NAME, HOME, VERSION, needs, states, plan } = globalThis.__acbGuide;

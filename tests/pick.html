@@ -75,6 +75,18 @@ function say(tag, text) {
     say('model-response', command);
     await wait(3000);
   }
+  if (location.hash === '#ways') { // more ways to ask, and sentences that only name the app
+    r.more = [];
+    for (const text of ['just now i made a poem in chatgpt, bring it', 'what did claude say about cooking rice', 'write code in chatgpt style', 'was claude made by anthropic', 'make a site like chatgpt has']) {
+      button('Close')?.click();
+      await ask(text, 'Sorry, I can’t do that.');
+      await wait(3000);
+      r.more.push(document.documentElement.contains(box.host) ? box.querySelector('input[type="text"]')?.value : null);
+    }
+    r.searched = requests.length;
+    document.getElementById('out').textContent = JSON.stringify(r);
+    return;
+  }
   await ask('get my simple portfolio zip from chatgpt', '[[chatgpt: simple portfolio zip]]');
   r.first = plain();
   r.textFirst = box.querySelector('pre').textContent;

@@ -305,7 +305,7 @@ The extension passes your work on. If my message says that it is your turn, do t
       const others = ORDER.filter((s) => s !== me).map((s) => `${NAME[s]}: ${say(all[s])}`).join('. ');
       panel(good ? `${here} is working.` : rows.some(([ok]) => ok === false) ? `${here} needs some help:` : `${here} looks good, but let’s test it:`,
         ...rows.map(([ok, t]) => { const p = make('p', `${ok ? '✓' : ok === null ? '?' : '✗'} ${t}`); p.className = 'check'; return p; }), make('p', `${others}.`),
-        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), !good)] : [button(`Set up ${here}`, setUp, true)]), ...nextButton(all, good), close());
+        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), true)] : [button(`Set up ${here}`, setUp, true)]), ...nextButton(all, good), close());
       feel(good ? 'happy' : 'puzzled');
     }
 

@@ -10,7 +10,7 @@ import { runPage } from './browser.js';
 test('results go to the chat that asked, also after you left it', async () => {
   // The page needs the scripts as text, so that it can start them again, as after loading a page.
   const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
-  const code = JSON.stringify(`${read('../sites/bridge.js')}\n${read('../sites/claude.js')}`).replaceAll('</', '<\\/');
+  const code = JSON.stringify(`${read('../sites/team.js')}\n${read('../sites/bridge.js')}\n${read('../sites/claude.js')}`).replaceAll('</', '<\\/');
   const folder = mkdtempSync(join(tmpdir(), 'acb-back-'));
   let r;
   try {
@@ -26,4 +26,6 @@ test('results go to the chat that asked, also after you left it', async () => {
   assert.deepEqual(r.draft, ['/chat/bb', 'my draft', true]);
   assert.deepEqual(r.again, [['/chat/aa'], 'last one']);
   assert.deepEqual(r.auto, ['/chat/bb', true]);
+  assert.match(r.asked, /Use these to answer what I asked: “find my notes from chatgpt”/);
+  assert.deepEqual(r.hand, [true, false, true], 'work is never handed over from the wrong chat');
 });

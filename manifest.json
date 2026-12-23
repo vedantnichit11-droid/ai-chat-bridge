@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Chat Bridge",
-  "version": "0.22.6",
+  "version": "0.22.7",
   "description": "Lets ChatGPT, Gemini and Claude search each other's chats. Your chats are never saved to disk.",
   "permissions": ["scripting", "storage"],
   "host_permissions": ["https://gemini.google.com/*", "https://chatgpt.com/*", "https://claude.ai/*",

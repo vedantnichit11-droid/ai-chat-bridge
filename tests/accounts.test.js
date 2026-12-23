@@ -239,6 +239,37 @@ test('ChatGPT files: uploads, made pictures and code tool files are found', asyn
   } finally { globalThis.fetch = old; }
 });
 
+test('ChatGPT: a file that an answer quotes from, and your library', async () => {
+  const old = globalThis.fetch;
+  const asked = [];
+  const pdf = { type: 'file', id: 'file_acm00000001', name: 'ACM Assignment 1.pdf', source: 'my_files' };
+  const say = (id, parent, text, metadata) => [id, { parent, message: { id, author: { role: 'assistant' }, metadata, content: { parts: [text] } } }];
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    const reply = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (String(url) === '/api/auth/session') return reply({ accessToken: 't' });
+    if (String(url).startsWith('/backend-api/files/library/nodes')) return reply({ items: [{ kind: 'file', file_id: pdf.id, name: pdf.name, file_size_bytes: 5, origination_thread_id: 'c3' }, { kind: 'directory', id: 'libdir_1', name: 'Images' }, null], cursor: 'n 2' });
+    if (String(url) === `/backend-api/files/${pdf.id}/download`) return reply({ download_url: 'https://files.example/a' });
+    if (String(url).startsWith('https://files.example/')) return new Response(new Blob(['abc'], { type: 'application/pdf' }));
+    if (String(url).startsWith('/backend-api/conversation/c5') && !String(url).includes('attachment')) return reply({ current_node: 'b', mapping: Object.fromEntries([
+      say('a', null, 'It explicitly includes integration. <FileCite ref="turn2file2"/>', { content_references: [pdf, { type: 'webpage', id: 'x', title: 'site.com' }] }),
+      say('b', 'a', 'Again.', { content_references_by_file: { x: [pdf] } })]) });
+    return { ok: false, status: 404 };
+  };
+  try {
+    const { turns } = await globalThis.__acbChatGPT.read('c5');
+    assert.deepEqual(turns.map((t) => [t.text, (t.files || []).map((f) => f.name)]), [['It explicitly includes integration.', [pdf.name]], ['Again.', []]]);
+    assert.equal((await globalThis.__acbChatGPT.fileOpen(turns[0].files[0])).type, 'application/pdf');
+    const page = await globalThis.__acbChatGPT.library();
+    assert.deepEqual(page, { files: [{ id: pdf.id, name: pdf.name, size: 5, chat: 'c3' }], next: 'n 2' });
+    await globalThis.__acbChatGPT.library(page.next);
+    assert.equal(asked.at(-1), '/backend-api/files/library/nodes?cursor=n%202');
+    asked.length = 0;
+    await globalThis.__acbChatGPT.fileOpen({ id: pdf.id, chat: '' });
+    assert.ok(!asked.some((u) => /conversation/.test(u)), 'a file without a chat');
+  } finally { globalThis.fetch = old; }
+});
+
 test('ChatGPT: pictures from the web in an answer', async () => {
   const old = globalThis.fetch;
   const at = (id, purpose) => `https://images.openai.com/static/${id}?purpose=${purpose}`;

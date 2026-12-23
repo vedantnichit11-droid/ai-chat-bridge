@@ -34,7 +34,7 @@ const files = [];
 window.chrome = {
   storage: { local: { get: async () => ({ autoSend: window.auto }), set: async () => {} } },
   runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} },
-    sendMessage: async (m) => { if (m.type === 'keep') { kept = m.results; return true; } const k = kept; kept = null; return k; },
+    sendMessage: async (m) => { if (/^team/.test(m.type)) return null; if (m.type === 'keep') { kept = m.results; return true; } const k = kept; kept = null; return k; },
     connect({ name }) {
       let reply;
       return { onDisconnect: { addListener() {} }, onMessage: { addListener(f) { reply = f; } }, disconnect() {}, postMessage(m) {
@@ -46,7 +46,7 @@ window.chrome = {
     } },
 };
 document.querySelector('button').addEventListener('click', () => {
-  sent.push([path, composer.textContent.slice(0, 30)]);
+  sent.push([path, composer.textContent.slice(0, 30), composer.textContent]);
   chats[path].push(['user', composer.textContent], ['assistant', 'thanks']);
   composer.textContent = '';
   show();
@@ -108,8 +108,10 @@ async function ask(text, command) {
   await ask('once more', '[[chatgpt: site four]]');
   visit('/chat/bb');
   composer.textContent = 'my draft';
+  composer.removeAttribute('data-testid'); // also if the message box is not the usual one
   button('Send to').click();
   await wait(1500);
+  composer.dataset.testid = 'chat-input';
   r.draft = [path, composer.textContent, /typed something here/.test(box.textContent)];
   composer.textContent = '';
   button('Close').click();
@@ -134,6 +136,26 @@ async function ask(text, command) {
   button('Send to').click();
   await wait(6000);
   r.again = [sent.slice(n).map(([p]) => p), messages.at(-1)];
+  // 7. "Always send", but you clicked Search later: the question itself is named, because your last message may be another one.
+  window.auto = true;
+  visit('/chat/aa');
+  await ask('find my notes from chatgpt', 'I can’t see your other chats.');
+  for (let i = 0; i < 60 && !button('Search ChatGPT'); i++) await wait(100);
+  chats[path].push(['user', 'Yes'], ['assistant', 'OK']); show();
+  button('Search ChatGPT').click();
+  await wait(3000);
+  r.asked = sent.at(-1)[2];
+  // 8. The offer to hand work over belongs to its chat: it goes away when you leave, and comes back with you.
+  await ask('Create a shop page. You do the HTML, let ChatGPT do the CSS.', 'Here is the HTML.');
+  const offered = () => document.documentElement.contains(box.host) && /Next and last, ChatGPT/.test(box.textContent);
+  for (let i = 0; i < 80 && !offered(); i++) await wait(100);
+  r.hand = [offered()];
+  visit('/chat/bb');
+  await wait(1000);
+  r.hand.push(offered());
+  visit('/chat/aa');
+  for (let i = 0; i < 80 && !offered(); i++) await wait(100);
+  r.hand.push(offered());
   document.getElementById('out').textContent = JSON.stringify(r);
 })().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
 </script>

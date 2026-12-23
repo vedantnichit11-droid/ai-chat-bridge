@@ -42,14 +42,17 @@ async function scan() {
   const found = {};
   for (let n = 0; n < 6; n++) {
     const url = `https://gemini.google.com/${n ? `u/${n}/` : ''}app`;
-    const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000) }).catch(() => null);
-    if (!res) { // no connection, so keep what we knew about the rest
+    let res;
+    let html;
+    try {
+      res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000) });
+      html = await res.text();
+    } catch { // no connection, so keep what we knew about the rest
       if (n) for (const [slot, a] of Object.entries(accounts)) if (Number(slot) >= n) found[slot] = a;
       break;
     }
     // Google sends you elsewhere if there is no such account.
     if (!res.ok || (n && !new URL(res.url).pathname.startsWith(`/u/${n}/`))) break;
-    const html = await res.text();
     const account = globalThis.__acbAccount(new DOMParser().parseFromString(html, 'text/html'), html);
     if (!account || Object.values(found).some((a) => a.email === account.email)) break;
     // The full page also shows the name. Keep it if we have seen it before.
@@ -94,7 +97,7 @@ async function showApps() {
     const go = document.createElement('button');
     go.textContent = label;
     go.setAttribute('aria-label', `${label}: ${Guide.NAME[site]}`);
-    if (step === 'start' && state?.state !== 'skipped') go.className = 'primary';
+    if (step === 'test' || (step === 'start' && state?.state !== 'skipped')) go.className = 'primary';
     go.addEventListener('click', async () => {
       await Guide.plan(site, step);
       await chrome.tabs.create({ url: Guide.HOME[site] });
@@ -122,7 +125,7 @@ $('check').addEventListener('click', async () => {
   }
   const mark = (ok, text) => `${ok ? '✓' : '✗'} ${text}`;
   $('result').textContent = [mark(true, `running on ${report.site}`), mark(report.replies, 'replies'),
-    mark(report.userMessages, 'your messages'), mark(report.messageBox, 'message box'),
+    mark(report.userMessages, 'your messages'), mark(report.messageBox || report.otherBox, 'message box'),
     mark(report.commandSeen, 'search command in the newest reply')].join(' · ');
 });
 

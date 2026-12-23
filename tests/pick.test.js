@@ -3,6 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPage } from './browser.js';
 
+test('more ways to ask for something from another app, and sentences that only name it', async () => {
+  const r = await runPage(`${new URL('./pick.html', import.meta.url).href}#ways`);
+  assert.equal(r.error, undefined);
+  assert.deepEqual([r.more, r.searched], [['latest poem', 'cooking rice', null, null, null], 0]);
+});
+
 test('choosing between ZIP files from different chats', async () => {
   const r = await runPage(new URL('./pick.html', import.meta.url).href);
   assert.equal(r.error, undefined);
