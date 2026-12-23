@@ -11,6 +11,7 @@
   const KEEP_MS = 10 * 60000;
   const ORIGIN = 'https://gemini.google.com';
   const pages = new Map(); // account number -> page token
+  let lastRead = []; // the replies of the last chat, only for layout()
   let newSearch = true;
   let count = 100000;
 
@@ -60,7 +61,7 @@
       try { rows = JSON.parse(line); } catch { continue; }
       const row = rows.find((r) => r?.[0] === 'wrb.fr' && r[1] === name);
       if (typeof row?.[2] === 'string') return JSON.parse(row[2]);
-      if (row) throw new Error(`${name}: no data (${row[5]?.[0] ?? 'no reason'})`);
+      if (row) throw Object.assign(new Error(`${name}: no data (${row[5]?.[0] ?? 'no reason'})`), { empty: !row[5] });
     }
     throw new Error(`${name}: unknown reply`);
   }
@@ -108,6 +109,13 @@
     .replace(/\[cite(_start|:[^\]]*)\]/g, '')
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
+  const toList = (rows) => rows.map((r) => {
+    const chat = toChat(r?.[0], r?.[1]);
+    return chat && { ...chat, used: toMs(r?.[5]?.[0]) };
+  }).filter(Boolean);
+  const LIST_FILTER = [null, null, 1, null, null, null, null, null, null, 1];
+  const toMs = (seconds) => (typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : undefined);
+
   const api = {
     async search(query, account) {
       if (newSearch) {
@@ -123,16 +131,36 @@
 
     /** Your latest chats, newest first. Gemini puts pinned chats on top, so sort by time. */
     async recent(account) {
-      const data = await ask(account, 'MaZiqc', [30, null, [null, null, 1, null, null, null, null, null, null, 1]], '/app');
+      const data = await ask(account, 'MaZiqc', [30, null, LIST_FILTER], '/app');
       if (!Array.isArray(data?.[2])) throw new Error('MaZiqc: unknown list');
-      return data[2].map((r) => ({ chat: toChat(r?.[0], r?.[1]), time: r?.[5]?.[0] || 0 })).filter((r) => r.chat)
-        .sort((a, b) => b.time - a.time).map((r) => r.chat);
+      return toList(data[2]).sort((a, b) => (b.used || 0) - (a.used || 0));
+    },
+
+    /** One page of all your chats, to find the oldest. 100 is the most Gemini gives at once, so this needs the fewest requests. */
+    async list(account, from = null) {
+      let data;
+      try {
+        data = await ask(account, 'MaZiqc', [100, from, LIST_FILTER], '/app');
+      } catch (e) {
+        if (from && e.empty) return { chats: [], next: null }; // Gemini's way of saying that was the last page
+        throw e;
+      }
+      if (!Array.isArray(data?.[2]) && !from) throw new Error('MaZiqc: unknown list');
+      return { chats: toList(data?.[2] || []), next: typeof data?.[1] === 'string' && data[1] ? data[1] : null };
+    },
+
+    /** How Gemini wrote down the last chat, without its text. For the report when a file was not found. */
+    layout() {
+      const out = globalThis.__acbLayout(lastRead);
+      lastRead = [];
+      return out;
     },
 
     /** Ten exchanges of a chat in reading order. `next` gets the ten before them. */
     async read(id, account, from = null) {
       const data = await ask(account, 'hNvQHb', [`c_${id}`, 10, from, 1, [1], [4], null, 1], `/app/${id}`);
       if (!Array.isArray(data?.[0])) throw new Error('hNvQHb: unknown list');
+      lastRead = from ? [...lastRead, data[0]] : [data[0]];
       const files = new Map();
       const exchanges = data[0].map((t) => {
         const found = (part) => {
@@ -155,7 +183,12 @@
         if (said) turns.push({ role: 'Gemini', text: said, files: made });
         return turns;
       });
-      return { url: `${ORIGIN}${prefixOf(account)}/app/${id}`, turns: exchanges.reverse().flat(), next: typeof data[1] === 'string' ? data[1] : null };
+      const next = typeof data[1] === 'string' && data[1] ? data[1] : null;
+      const names = new Set([...files.values()].map((f) => f.name));
+      return { url: `${ORIGIN}${prefixOf(account)}/app/${id}`, turns: exchanges.reverse().flat(), next,
+        gone: [...files.gone || []].filter((name) => !names.has(name)), // listed, but no longer offered for download
+        used: from ? undefined : toMs(data[0][0]?.[4]?.[0]),
+        made: next ? undefined : toMs(data[0].at(-1)?.[4]?.[0]) }; // only known once the first message is loaded
     },
   };
 

@@ -31,10 +31,19 @@
     throw fail(`http_${res.status}`, `ChatGPT refused the search (error ${res.status}).`);
   }
 
+  /** Lists give dates as text, chats give seconds. */
+  const toMs = (time) => (typeof time === 'number' ? time * 1000 : Date.parse(time)) || undefined;
+
   const toChat = (item) => {
     const id = item.conversation_id || item.id;
-    return { id, title: item.title || '', snippet: item.snippet || '', url: `https://chatgpt.com/c/${id}` };
+    return { id, title: item.title || '', snippet: item.snippet || '', url: `https://chatgpt.com/c/${id}`, made: toMs(item.create_time), used: toMs(item.update_time) };
   };
+
+  // A link to a file ChatGPT's code tool made: (sandbox:/mnt/data/report (1).pdf), or in quotes on a button.
+  const SANDBOX = /\(<?sandbox:(\/mnt\/data\/(?:[^()\n>]|\([^()\n]*\))+)>?\)|\(sandbox:(\/mnt\/data\/[^)\n]+)\)|["']sandbox:(\/mnt\/data\/[^"'\n]+)["']/g;
+  function decode(path) {
+    try { return decodeURIComponent(path); } catch { return path; } // a name with a real % in it, such as "100%.pdf"
+  }
 
   /** Pictures and files in a message: ones you uploaded, and ones ChatGPT made. */
   function filesOf(message, chat) {
@@ -47,12 +56,17 @@
       const id = p?.content_type === 'image_asset_pointer' && String(p.asset_pointer).match(/file[-_][\w-]+/)?.[0];
       if (id && !files.has(id)) files.set(id, { chat, id, name: 'picture', size: p.size_bytes });
       // Files made by ChatGPT's code tool appear as links in its reply.
-      for (const [, path] of typeof p === 'string' ? p.matchAll(/\(sandbox:(\/mnt\/data\/[^)\n]+)\)/g) : []) {
-        files.set(path, { chat, message: message.id, path, name: decodeURIComponent(path.split('/').pop()) });
+      for (const [, a, b, c] of typeof p === 'string' ? p.matchAll(SANDBOX) : []) {
+        const path = decode((a || b || c).replace(/\\([()_])/g, '$1'));
+        files.set(path, { chat, message: message.id, path, name: path.split('/').pop() });
       }
     }
     return [...files.values()];
   }
+
+  /** ChatGPT lays out some answers with its own tags, such as <row> and <icon/>. Code is left as it is. */
+  const untag = (text) => text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part
+    : part.replace(/<\/?(?:row|col|box|icon|text)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
 
   function toTurn(message, chat) {
     const role = message?.author?.role;
@@ -64,7 +78,7 @@
     if (role !== 'user' && role !== 'assistant') return null;
     if (message.recipient && message.recipient !== 'all') return null; // messages to tools
     const { parts, text } = message.content || {};
-    const body = (Array.isArray(parts) ? parts.filter((p) => typeof p === 'string').join('\n') : text || '').trim();
+    const body = untag((Array.isArray(parts) ? parts.filter((p) => typeof p === 'string').join('\n') : text || '').trim());
     const all = [body, names].filter(Boolean).join('\n');
     return all ? { role: role === 'user' ? 'You' : 'ChatGPT', text: all, ...(files.length ? { files } : {}) } : null;
   }
@@ -104,7 +118,7 @@
     throw fail('file_gone', 'ChatGPT no longer has this file, or it has expired.');
   }
 
-  globalThis.__acbChatGPT = {
+  const api = {
     async fileOpen(file) {
       const url = await fileAddress(file);
       if (url.protocol !== 'https:') throw fail('file_blocked', 'ChatGPT gave an unexpected address for this file.');
@@ -138,11 +152,28 @@
       const { items } = await get('/conversations?offset=0&limit=28&order=updated&is_archived=false');
       return (items || []).map(toChat);
     },
+    /** One page of all your chats, to find the oldest. `total` in the reply is not the real number, so go on until a page is not full. */
+    async list(from) {
+      const start = from || 0;
+      const { items } = await get(`/conversations?offset=${start}&limit=100&order=updated&is_archived=false`);
+      if (!Array.isArray(items)) throw new Error('unknown list');
+      return { chats: items.map(toChat), next: items.length < 100 ? null : start + 100 };
+    },
     async read(id) {
       const path = encodeURIComponent(id);
-      let turns = toTurns(await get(`/conversation/${path}`), id);
+      const chat = await get(`/conversation/${path}`);
+      let turns = toTurns(chat, id);
       if (!turns.length) turns = toTurns(await get(`/conversations/${path}?num_turns=100`), id);
-      return { url: `https://chatgpt.com/c/${id}`, turns };
+      return { url: `https://chatgpt.com/c/${id}`, turns, made: toMs(chat.create_time), used: toMs(chat.update_time) };
     },
   };
+
+  // Every failure needs a code, otherwise it would be tried again until time runs out.
+  globalThis.__acbChatGPT = Object.fromEntries(Object.entries(api).map(([name, fn]) => [name, async (...args) => {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      throw typeof e.code === 'string' ? e : fail('failed', `ChatGPT did not answer as expected (${e.message}).`);
+    }
+  }]));
 })();

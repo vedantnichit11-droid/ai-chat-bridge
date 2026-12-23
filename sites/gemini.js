@@ -239,7 +239,8 @@
         from = typeof data[1] === 'string' ? data[1] : null;
         if (!from) break;
       }
-      return { files: [...files.values()], note: steps.join('; ') };
+      const names = new Set([...files.values()].map((f) => f.name));
+      return { files: [...files.values()], gone: [...files.gone || []].filter((name) => !names.has(name)), note: steps.join('; ') };
     },
 
     /** Scrolls up until no older messages appear. Returns how many messages are loaded. */

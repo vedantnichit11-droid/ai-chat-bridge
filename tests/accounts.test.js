@@ -60,7 +60,7 @@ const viaApi = (name) => async (...args) => {
   if (!direct?.[name]) throw Object.assign(new Error('changed'), { code: 'direct_failed' });
   return direct[name](...args);
 };
-globalThis.__acbGeminiApi = { search: viaApi('search'), recent: viaApi('recent'), read: viaApi('read') };
+globalThis.__acbGeminiApi = { search: viaApi('search'), recent: viaApi('recent'), read: viaApi('read'), layout: () => [] };
 await import('../background.js');
 
 const run = (message) => new Promise((resolve) => {
@@ -308,6 +308,7 @@ test('asks Gemini directly, without opening any chat', async () => {
 const glitch = { id: 'aaaaaaaaaaaa', title: 'Call of Duty Instant Win Glitch' };
 const book = { id: 'bbbbbbbbbbbb', title: 'Minimalist Test Output' };
 const twoTopics = (asked) => ({
+  recent: async () => [],
   // Like Gemini: a search with words from both topics finds only one of them.
   search: async (q) => { asked.push(q); return /glitch|screen|end/.test(q) ? [gem(glitch.id, glitch.title)] : /c\+\+|pdf/.test(q) ? [gem(book.id, book.title)] : []; },
   read: async (id) => ({ url: `${HOST}/app/${id}`, next: null, turns: id === glitch.id

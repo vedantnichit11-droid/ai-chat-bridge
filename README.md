@@ -31,6 +31,8 @@ Just ask, and say the other app's name:
 
 - In ChatGPT: `what was I working on in Gemini?`
 - In ChatGPT: `get the biology PDF from my Gemini chat`
+- In ChatGPT: `what was my earliest Gemini chat about?`
+- In ChatGPT: `what did I do in Gemini yesterday?` or `find my portfolio chat from March, but not the React one`
 - In Gemini: `what did I decide about the logo in ChatGPT?`
 
 The AI replies with a code like `[[gemini: budget app]]`. That's normal. A small box then pops up in the corner with what it found. Click **Send**.
@@ -45,8 +47,9 @@ For files, tick the ones you want, click **Attach and fill in**, wait for the up
 |---|---|
 | Nothing happens | Refresh the page and ask again |
 | The AI says it can't see your other chats | Click the extension's icon, then **Setup guide and help**, and redo step 2 or 3. Then start a new chat. |
-| It found the wrong chat | Use a more unusual word from that chat |
-| It searched the wrong Google account | Click the extension's icon and pick another one |
+| It found the wrong chat | Click **Not the right chat?** in the box and type words that are really in that chat, or part of the file name |
+| It missed your earliest Gemini chat | Gemini only says when a chat was last used, and lists about 1,000 chats at most. Search for a word from that chat instead. |
+| It searched the wrong Google account | Click **Search all my accounts** in the box, or click the extension's icon and pick another one |
 | "Manifest file is missing" | You picked the outer folder. Pick the one inside it. |
 | Google asks if you're human | Answer it in Gemini, then stop searching for a few hours. If it keeps happening, stop using the Gemini search. |
 
@@ -61,6 +64,8 @@ What you send does go to the other AI: Gemini chats you send to ChatGPT go to Op
 ## Update
 
 Download the ZIP again, replace the old files, click **↻** on the extensions page, and refresh your ChatGPT and Gemini tabs.
+
+Coming from 0.12 or older? Click the extension's icon, then **Setup guide and help**, and redo steps 2 and 3. The instructions for the AIs are new.
 
 <details>
 <summary><b>For developers</b></summary>

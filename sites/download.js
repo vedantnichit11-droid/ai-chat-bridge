@@ -3,7 +3,7 @@
 globalThis.__acbDownload ??= (() => {
   const MAX_FILE = 100 * 1024 * 1024;
   const PART = 3 * 1024 * 1024;
-  const HOST = /(^|\.)(usercontent\.google|googleusercontent)\.com$/; // where Google keeps uploaded files
+  const HOST = /(^|\.)(usercontent\.google|googleusercontent)\.com$|^lh3\.google\.com$/; // where Google keeps uploaded files
   const held = new Map();
   const fail = (code, message) => Object.assign(new Error(message), { code });
 

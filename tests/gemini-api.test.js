@@ -53,6 +53,16 @@ test('latest chats are sorted by time, not by pin', async () => {
   assert.deepEqual((await api.recent(0)).map((c) => c.title), ['Newest', 'Old pinned']);
 });
 
+test('goes through the list of all chats page by page', async () => {
+  const api = await load();
+  answer = () => [200, reply('MaZiqc', [null, 'more', [[`c_${ID}`, 'A', null, null, null, [7, 0]], ['broken'], null]])];
+  assert.deepEqual(await api.list(0), { chats: [{ id: ID, title: 'A', url: `https://gemini.google.com/app/${ID}`, snippet: '', used: 7000 }], next: 'more' });
+  answer = () => [200, `)]}'\n\n${JSON.stringify([['wrb.fr', 'MaZiqc', null, null, null, null]])}`];
+  assert.deepEqual(await api.list(0, 'more'), { chats: [], next: null }, 'no data means the end');
+  answer = () => [200, `)]}'\n\n${JSON.stringify([['wrb.fr', 'MaZiqc', null, null, null, [13]]])}`];
+  await assert.rejects(api.list(0, 'more'), { code: 'direct_failed' }, 'an error is not the end');
+});
+
 test('reads messages in order, with files and the picked answer', async () => {
   const api = await load();
   const file = [[null, 'Biology notes.pdf', ['https://contribution.usercontent.google.com/download?c=x&filename=Biology%20notes.pdf']]];
@@ -61,6 +71,8 @@ test('reads messages in order, with files and the picked answer', async () => {
   assert.deepEqual(page.turns.map((t) => `${t.role}: ${t.text}`), ['You: [file: Biology notes.pdf]', 'Gemini: It is about cells.', 'You: and cats?', 'Gemini: Meow.\n(picture)']);
   assert.equal(page.turns[0].files[0].name, 'Biology notes.pdf');
   assert.equal(page.next, 'older');
+  assert.match((await api.layout())[0], /<name>\.pdf/);
+  assert.deepEqual([page.made, page.used], [undefined, 9000], 'the start is not known until the first message is loaded');
 });
 
 test('Gemini\'s formatting tags are turned into plain text, but code is left alone', async () => {

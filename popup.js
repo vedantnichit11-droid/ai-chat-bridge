@@ -42,8 +42,12 @@ async function scan() {
   for (let n = 0; n < 6; n++) {
     const url = `https://gemini.google.com/${n ? `u/${n}/` : ''}app`;
     const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(10000) }).catch(() => null);
+    if (!res) { // no connection, so keep what we knew about the rest
+      if (n) for (const [slot, a] of Object.entries(accounts)) if (Number(slot) >= n) found[slot] = a;
+      break;
+    }
     // Google sends you elsewhere if there is no such account.
-    if (!res?.ok || (n && !new URL(res.url).pathname.startsWith(`/u/${n}/`))) break;
+    if (!res.ok || (n && !new URL(res.url).pathname.startsWith(`/u/${n}/`))) break;
     const html = await res.text();
     const account = globalThis.__acbAccount(new DOMParser().parseFromString(html, 'text/html'), html);
     if (!account || Object.values(found).some((a) => a.email === account.email)) break;
