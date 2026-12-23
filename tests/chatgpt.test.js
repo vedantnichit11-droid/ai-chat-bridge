@@ -7,10 +7,10 @@ import { runPage } from './browser.js';
 
 test('the setup texts are the ones the page script knows', () => {
   const page = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
-  for (const name of ['Gemini', 'ChatGPT']) assert.ok(page.includes(`I have a browser extension that can search my ${name} chats`));
+  for (const names of ['Gemini and Claude', 'ChatGPT and Claude', 'ChatGPT and Gemini']) assert.ok(page.includes(`I have a browser extension that can search my ${names} chats`));
 });
 
-for (const layout of ['old', 'new', 'gemini']) test(`search command on the page, ${layout} layout`, async () => {
+for (const layout of ['old', 'new', 'gemini', 'claude']) test(`search command on the page, ${layout} layout`, async () => {
   const r = await runPage(new URL(`./chatgpt.html#${layout}`, import.meta.url).href);
   assert.equal(r.error, undefined);
   assert.equal(r.afterOldChat, 0, 'old commands in history do not run by themselves');
@@ -20,7 +20,7 @@ for (const layout of ['old', 'new', 'gemini']) test(`search command on the page,
   assert.equal(r.afterPlaceholder, 0, 'the example from the setup text is not a search');
   assert.equal(r.request.request, 'king of karts glitch');
   assert.equal(r.request.account, 'all');
-  assert.equal(r.request.source, layout === 'gemini' ? 'chatgpt' : 'gemini');
+  assert.equal(r.request.source, /gemini|claude/.test(layout) ? 'chatgpt' : 'gemini');
   assert.equal(r.draftKept, 'my draft');
   assert.equal(r.sentWithDraft, 0);
   assert.match(r.sent[0], /COD glitch/);
@@ -30,7 +30,11 @@ for (const layout of ['old', 'new', 'gemini']) test(`search command on the page,
   assert.deepEqual(r.all, ['king of karts glitch', 'glitch', 'a', 'b | b2'], 'a search at the end of a long follow-up runs, and two at once are kept');
   assert.equal(r.total, 4, 'stops after three searches in a row');
   assert.equal(r.wideColon, 'partly');
+  const [first, second] = { gemini: ['chatgpt', 'claude'], claude: ['chatgpt', 'gemini'] }[layout] || ['gemini', 'claude'];
+  assert.deepEqual(r.two, [{ source: first, request: 'logo | font' }, { source: second, request: 'logo' }], 'both assistants in one go');
+  assert.match(r.twoSent, /^Results from my \w+ and \w+ chats for “logo” and “font”/);
+  assert.match(r.twoSent, /1\. Somewhere: COD glitch/);
   assert.equal(r.sentAfterFailure, 0, 'a failed search is shown to you before anything is sent');
   assert.equal(r.shownAfterFailure, true);
-  assert.deepEqual(r.sentPoor, layout === 'gemini' ? [1, 1] : [0, 1], 'a poor match from one Google account is not sent by itself');
+  assert.deepEqual(r.sentPoor, /gemini|claude/.test(layout) ? [1, 1] : [0, 1], 'a poor match from one Google account is not sent by itself');
 });

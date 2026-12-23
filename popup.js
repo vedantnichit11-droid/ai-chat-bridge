@@ -81,8 +81,8 @@ let report = null;
 $('report').addEventListener('click', () => copy($('report'), JSON.stringify(report, null, 2)));
 $('check').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!/^https:\/\/(chatgpt|gemini\.google)\.com\//.test(tab?.url || '')) {
-    $('result').textContent = 'Open a ChatGPT or Gemini chat first, then click this again.';
+  if (!/^https:\/\/(chatgpt\.com|gemini\.google\.com|claude\.ai)\//.test(tab?.url || '')) {
+    $('result').textContent = 'Open a ChatGPT, Gemini or Claude chat first, then click this again.';
     return;
   }
   report = await chrome.tabs.sendMessage(tab.id, { type: 'check' }).catch(() => null);

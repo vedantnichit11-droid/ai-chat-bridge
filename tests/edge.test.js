@@ -42,11 +42,11 @@ function open(name) {
   listeners.connect(port);
   return port;
 }
-const ask = (request, more = {}) => new Promise((resolve) => {
+const ask = (request, { source = 'gemini', ...more } = {}) => new Promise((resolve) => {
   calls = [];
   const port = open('search');
   port.got = (m) => { if (m.type !== 'status') resolve(m); };
-  port.say({ source: 'gemini', account: '0', request, ...more });
+  port.say({ asks: [{ source, request }], account: '0', ...more });
 });
 const error = (code, message = code) => { throw Object.assign(new Error(message), { code }); };
 const id = (n) => `abcdef${String(n).padStart(6, '0')}`;
@@ -84,10 +84,16 @@ test('first and last chat are two questions', () => {
 
 test('the setup texts: short enough, and every example in them works', () => {
   const html = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
-  for (const [name, word] of [['forChatGPT', 'gemini'], ['forGemini', 'chatgpt']]) {
+  for (const [name, word] of [['forChatGPT', 'gemini'], ['forGemini', 'chatgpt'], ['forClaude', 'chatgpt']]) {
     const text = html.match(new RegExp(`<template id="${name}">([^]*?)</template>`))[1];
     assert.ok(text.length < 1700, `${name} is ${text.length} long`);
     assert.doesNotMatch(text, /[<>&]/);
+    if (name === 'forGemini') { // Gemini refuses the long one
+      assert.ok(text.length < 800, `${text.length} long`);
+      const modes = [...text.matchAll(/\[\[chatgpt: ([^\]]+)\]\]/g)].map((m) => parseRequest(m[1]));
+      assert.deepEqual(modes.map((e) => [e.mode, e.query]), [['search', 'key words'], ['recent', ''], ['oldest', ''], ['recent', ''], ['search', 'budget app'], ['search', 'budget app'], ['search', 'portfolio']]);
+      continue;
+    }
     const examples = [...text.matchAll(new RegExp(`\\[\\[${word}: ([^\\]]+)\\]\\]`, 'g'))].map((m) => parseRequest(m[1]));
     assert.deepEqual(examples.map((e) => [e.mode, e.query, e.order, e.count]), [['search', 'key words', undefined, undefined], ['recent', '', undefined, undefined],
       ['oldest', '', undefined, undefined], ['recent', '', undefined, 5], ['search', 'budget app', 'oldest', undefined], ['search', 'budget app', 'newest', undefined],

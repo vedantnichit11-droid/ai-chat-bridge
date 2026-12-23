@@ -26,6 +26,7 @@ window.chrome = {
     return { onDisconnect: { addListener() {} }, onMessage: { addListener(f) { reply = f; } }, disconnect() {},
       postMessage(m) {
         if (name === 'files') { fileRequests.push(m); setTimeout(() => reply({ type: 'end' }), 50); return; }
+        m.request = m.asks[0].request;
         requests.push(m);
         setTimeout(() => reply({ type: 'done', fileType: 'ZIP', wanted: true, several: /both/.test(m.message), notes: ['A NOTE'], chats, report: { seconds: 2 } }), 100);
       } };

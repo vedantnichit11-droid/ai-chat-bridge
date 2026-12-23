@@ -234,8 +234,10 @@
           limit = null; // Gemini's page also asks this way
           continue;
         }
-        data = JSON.parse(data);
-        globalThis.__acbCollect(data, files, account);
+        try {
+          data = JSON.parse(data);
+          globalThis.__acbCollect(data, files, account);
+        } catch { steps.push('unknown data'); break; } // an error would be tried again and again
         from = typeof data[1] === 'string' ? data[1] : null;
         if (!from) break;
       }

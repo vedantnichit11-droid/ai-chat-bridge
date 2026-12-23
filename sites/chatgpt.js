@@ -1,8 +1,7 @@
-// Lets ChatGPT search your Gemini chats. If chatgpt.com is redesigned, fix SEL.
+// Lets ChatGPT search your Gemini and Claude chats. If chatgpt.com is redesigned, fix SEL.
 globalThis.__acbBridge({
   here: 'ChatGPT',
-  there: 'Gemini',
-  command: 'gemini',
+  others: { gemini: 'Gemini', claude: 'Claude' },
   inChat: /\/c\//,
   SEL: {
     // Newest layout first, older ones kept as a backup.

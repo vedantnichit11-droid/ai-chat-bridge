@@ -15,11 +15,10 @@
   }
 })().catch(() => {}); // the extension was updated while this page was open
 
-// Lets Gemini search your ChatGPT chats. If gemini.google.com is redesigned, fix SEL.
+// Lets Gemini search your ChatGPT and Claude chats. If gemini.google.com is redesigned, fix SEL.
 globalThis.__acbBridge({
   here: 'Gemini',
-  there: 'ChatGPT',
-  command: 'chatgpt',
+  others: { chatgpt: 'ChatGPT', claude: 'Claude' },
   inChat: /\/app\/[0-9a-f]+/i,
   SEL: {
     reply: 'model-response message-content',

@@ -53,6 +53,7 @@ globalThis.__acbGemini = {
   },
   loadOlder: () => { calls.push('older'); return 1; },
   report: () => ({}),
+  files: () => ({ files: [], gone: [], note: '' }),
 };
 // Most tests here are about reading the pages, so the direct way fails unless a test sets it.
 let direct = null;
@@ -72,7 +73,7 @@ const run = (message) => new Promise((resolve) => {
     onMessage: { addListener: (f) => { onMessage = f; } },
     postMessage: (m) => { if (m.type !== 'status') resolve(m); },
   });
-  onMessage({ source: 'gemini', account: '0', ...message });
+  onMessage({ asks: [{ source: message.source || 'gemini', request: message.request }], account: '0', ...message });
 });
 
 test('addresses', () => {

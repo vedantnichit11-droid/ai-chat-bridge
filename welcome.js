@@ -17,7 +17,12 @@ for (const b of document.querySelectorAll('[data-copy]')) b.addEventListener('cl
 const SETUPS = {
   chatgpt: { site: 'ChatGPT', kind: 'message', text: text('forChatGPT'), url: 'https://chatgpt.com/',
     next: 'The setup text is ready. Press Send. When ChatGPT replies “Saved”, go back to the setup page.' },
-  gemini: { site: 'Gemini', kind: 'settings', text: text('forGemini'), url: 'https://gemini.google.com/app' },
+  gemini: { site: 'Gemini', kind: 'settings', text: text('forGemini'), url: 'https://gemini.google.com/app',
+    steps: ['Open Settings (bottom left).', 'Click Personal context, or Personal Intelligence.',
+      'Under “Instructions for Gemini”, click + Add.', 'Paste the text and save. Then go back to the setup page.'] },
+  claude: { site: 'Claude', kind: 'settings', text: text('forClaude'), url: 'https://claude.ai/new',
+    steps: ['Click your initials (bottom left), then Settings.', 'Click Your Claude. Some people see Account or Profile.',
+      'Paste the text in the Instructions box and save.', 'Then go back to the setup page.'] },
   try: { site: 'ChatGPT', kind: 'message', text: text('forTry'), url: 'https://chatgpt.com/',
     next: 'Your question is ready. Press Send, then watch this corner.' },
 };

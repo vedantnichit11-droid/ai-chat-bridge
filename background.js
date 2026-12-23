@@ -2,8 +2,10 @@ import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, wan
 import { timeFit } from './lib/dates.js';
 import { findChats, passages } from './lib/find.js';
 import { BridgeError, closeTabs } from './lib/tabs.js';
-import { geminiSource, chatgptSource, geminiFile } from './lib/sources.js';
+import { geminiSource, chatgptSource, claudeSource, geminiFile } from './lib/sources.js';
 
+const NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
+const direct = { chatgpt: chatgptSource, claude: claudeSource };
 const MAX_SHOWN = 3;
 const TOTAL = 8000; // most characters of old chats handed over at once
 const MAX_ACCOUNTS = 6;
@@ -42,7 +44,7 @@ function sendFiles(port) {
   const send = (msg) => { if (!job.cancelled) port.postMessage(msg); };
   port.onMessage.addListener(async (msg) => {
     if (msg.next) { ready?.(); return; }
-    const source = chatgptSource(job);
+    const sources = {}; // one tab for all files from the same site
     for (const [i, file] of msg.files.slice(0, MAX_FILES).entries()) {
       if (job.cancelled) break;
       try {
@@ -51,7 +53,7 @@ function sendFiles(port) {
           if (job.cancelled) resolve(); // nobody is left to answer
           else send({ type: 'part', i, data });
         });
-        const type = file.from === 'gemini' ? await geminiFile(job, file, onPart) : await source.file(file, onPart);
+        const type = file.from === 'gemini' ? await geminiFile(job, file, onPart) : await (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
         send({ type: 'file', i, mime: type });
       } catch (e) {
         send({ type: 'failed', i, text: e.message, code: e.code || 'unexpected' });
@@ -71,26 +73,48 @@ chrome.runtime.onConnect.addListener((port) => {
     job.cancelled = true;
     closeTabs(job);
   });
-  port.onMessage.addListener(async ({ source, request, account, message }) => {
+  port.onMessage.addListener(async ({ asks, account, message }) => {
     const started = Date.now();
-    const wanted = asksForFiles(request, message); // you asked about a file
-    const type = wanted ? fileType(request, message) : '';
+    const several = asks.length > 1; // more than one assistant
+    const words = asks.map((a) => a.request).join(' | ');
+    const wanted = asksForFiles(words, message); // you asked about a file
+    const type = wanted ? fileType(words, message) : '';
     const files = type || wanted;
     const searches = []; // counts only, never search words
-    const report = () => ({ source, account: source === 'gemini' ? account : undefined, seconds: Math.round((Date.now() - started) / 1000), searches, route: job.route, page: job.page, files: job.files, type: type || undefined, layout: job.layout?.slice(0, 12) });
-    try {
+    const report = () => ({ source: asks.map((a) => a.source).join('+'), account: asks.some((a) => a.source === 'gemini') ? account : undefined, seconds: Math.round((Date.now() - started) / 1000), searches, route: job.route, page: job.page, files: job.files, type: type || undefined, layout: job.layout?.slice(0, 12) });
+    /** Everything asked of one assistant. */
+    async function searchIn({ source, request }) {
       const parsed = parseTasks(request);
       const tasks = parsed.map((t) => ({ ...t, type }));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
-      const options = { status: (text) => send({ type: 'status', text }), log: searches };
-      const result = source === 'chatgpt'
-        ? await findAll(tasks, options, (task, opts) => findChats(task, chatgptSource(job), opts), type)
+      const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length) };
+      const result = direct[source]
+        ? await findAll(tasks, options, (task, opts) => findChats(task, direct[source](job), opts), type)
         : await oneAtATime(job, options.status, () => findAll(tasks, options, async (task, opts) => {
           if (job.usePages) await closeTabs(job); // each search opens its own page
           return searchGemini(task, account, job, opts, files);
         }, type));
       if (parsed.skipped.length) result.failed.push({ what: parsed.skipped.join(', '), why: `Only ${MAX_TASKS} things fit in one search. Ask for this one separately.` });
-      send({ type: 'done', ...result, wanted, several: wantsSeveral(request, message, type), fileType: type, report: report() });
+      for (const c of result.chats) c.files = c.files.map((f) => ({ ...f, from: source }));
+      return { ...result, site: NAMES[source], tasks };
+    }
+    try {
+      const results = [];
+      const failed = [];
+      let firstError;
+      for (const ask of asks) {
+        try {
+          results.push(await searchIn(ask));
+        } catch (e) {
+          if (!several || e.code === 'cancelled') throw e;
+          firstError ??= e; // the other assistant may still have it
+          failed.push({ what: `my ${NAMES[ask.source]} chats`, why: e.message });
+        }
+        await closeTabs(job);
+      }
+      if (!results.length) throw firstError;
+      send({ type: 'done', ...(several ? together(results) : results[0]), failed: [...failed, ...results.flatMap((r) => r.failed)], tasks: undefined,
+        wanted, several: wantsSeveral(words, message, type), fileType: type, report: report() });
     } catch (e) {
       const code = e.code || 'unexpected';
       send({ type: 'error', code, text: e.message, report: { ...report(), code } });
@@ -99,6 +123,17 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   });
 });
+
+/** Puts the results from several assistants in one list: good matches first, taking turns. */
+function together(results) {
+  const all = (pick) => results.flatMap((r) => pick(r));
+  return {
+    chats: all((r) => r.chats.map((c, i) => ({ c: { ...c, site: r.site }, i }))).sort((a, b) => b.c.strong - a.c.strong || a.i - b.i).map((x) => x.c),
+    missing: all((r) => (r.chats.length ? r.missing : r.tasks.map((t) => t.topic || t.mode)).map((m) => `${m} in ${r.site}`)),
+    notes: all((r) => r.notes.map((n) => `${r.site}: ${n}`)),
+    others: all((r) => r.others.map((o) => ({ ...o, title: `${o.title} (${r.site})` }))).slice(0, 5),
+  };
+}
 
 const STOP = new Set(['blocked', 'rate_limit', 'login', 'no_account']);
 const FEWER = { searches: 3, reads: 3 }; // per topic, when there are several
@@ -178,7 +213,7 @@ async function findAll(tasks, options, find, type) {
   }
 
   more = more.filter((c, i) => !isShown(shown, c) && more.findIndex((m) => idOf(m.url) === idOf(c.url)) === i).slice(0, 5);
-  const size = Math.floor(TOTAL / Math.max(1, shown.length));
+  const size = Math.floor((options.total || TOTAL) / Math.max(1, shown.length));
   return {
     chats: shown.map((c) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: c.gone || [], excerpt: passages(c.exchanges, c.words, size, c.fromStart) })),
     missing,
