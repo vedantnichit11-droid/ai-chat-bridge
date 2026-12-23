@@ -20,7 +20,7 @@ test('Gemini page reader', async () => {
   assert.equal(r.nothing.chats.length, 0);
   assert.deepEqual(r.chat.turns, [
     { role: 'You', text: 'Plan a budget\napp' },
-    { role: 'Gemini', text: 'Use React.\nOne' },
+    { role: 'Gemini', text: 'Use React.\nOne\n```css\na {\n\n  color:  red;\n}\n```' },
   ]);
   assert.equal(r.older, 4);
   assert.deepEqual(r.account, { name: 'Test User', email: 'test@example.com' });

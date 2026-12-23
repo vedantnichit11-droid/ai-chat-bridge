@@ -41,9 +41,21 @@ globalThis.__acbDownload ??= (() => {
         throw e.code ? e : fail('file_failed', `The picture could not be downloaded (${e.message}). It may have expired.`);
       }
     },
-    async fileOpen({ url, name, account = 0, picture = false }) {
+    /** Makes a small copy of a picture for the box, from its parts. Returns it as base64. */
+    async shrink(parts, type) {
+      const bytes = parts.map((p) => Uint8Array.from(atob(p), (c) => c.charCodeAt(0)));
+      const image = await createImageBitmap(new Blob(bytes, { type }));
+      const scale = Math.min(1, 240 / Math.max(image.width, image.height));
+      const canvas = new OffscreenCanvas(Math.max(1, Math.round(image.width * scale)), Math.max(1, Math.round(image.height * scale)));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.close();
+      const small = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.75 })).arrayBuffer());
+      return btoa(Array.from(small, (b) => String.fromCharCode(b)).join(''));
+    },
+    /** `small`: for a preview, so a small version is enough. */
+    async fileOpen({ url, name, account = 0, picture = false, small = false }) {
       const tries = [];
-      if (picture) tries.push(`${url.replace(/=[swh]\d+[^/?]*(?=$|\?)/, '')}=s0`); // full size
+      if (picture) tries.push(`${url.replace(/=[swh]\d+[^/?]*(?=$|\?)/, '')}=s${small ? 256 : 0}`); // 0 is full size
       if (account) tries.push(`${url}${url.includes('?') ? '&' : '?'}authuser=${account}`);
       tries.push(url);
       const why = [];

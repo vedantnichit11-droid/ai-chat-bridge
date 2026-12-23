@@ -74,33 +74,39 @@
   const pictureOf = (image) => image?.image_result ?? image ?? {};
   const addressOf = (image) => [image?.content_url, image?.thumbnail_url].find((u) => PICTURE_HOST.test(u || ''));
 
+  const thumbOf = (image) => (PICTURE_HOST.test(image?.thumbnail_url || '') ? image.thumbnail_url : undefined);
+
   function webPictures({ content, metadata = {} }) {
-    const found = new Map(); // address -> what it shows
+    const found = new Map(); // address -> { label, thumb }
     const text = (Array.isArray(content?.parts) ? content.parts : []).filter((p) => typeof p === 'string').join('\n');
-    const add = (urls, tag, label = subject(tag)) => {
+    const add = (urls, tag, { label = subject(tag), thumbs = [] } = {}) => { // thumbs: smaller copies, in the same order
       const list = [...new Set(urls)];
       // A single picture comes in several sizes, a group is several pictures.
-      (/^<AsyncImageGroup/i.test(tag) ? list : list.slice(0, 1)).forEach((u) => { if (!found.has(u)) found.set(u, label); });
+      (/^<AsyncImageGroup/i.test(tag) ? list : list.slice(0, 1)).forEach((u) => { if (!found.has(u)) found.set(u, { label, thumb: thumbs[urls.indexOf(u)] }); });
     };
     const parts = (Array.isArray(metadata.genui_components) ? metadata.genui_components : []).filter((c) => /^async_?image/i.test(c?.type || ''));
     for (const c of parts) {
       const urls = (Array.isArray(c.safe_urls) ? c.safe_urls : []).map((u) => u?.url ?? u).filter((u) => typeof u === 'string' && PICTURE_HOST.test(u));
-      const sizes = ['fullsize', 'inline'].map((s) => urls.filter((u) => u.includes(`purpose=${s}`))).find((l) => l.length) || urls;
+      const [full, inline] = ['fullsize', 'inline'].map((s) => urls.filter((u) => u.includes(`purpose=${s}`)));
+      const sizes = [full, inline, urls].find((l) => l.length) || [];
       const tag = [text.slice(c.start_index, c.end_index), [...text].slice(c.start_index, c.end_index).join('')].find((t) => /^<AsyncImage/i.test(t));
-      add(sizes, tag || (/group/i.test(c.type) ? '<AsyncImageGroup' : ''));
+      add(sizes, tag || (/group/i.test(c.type) ? '<AsyncImageGroup' : ''), { thumbs: full.length === inline.length ? inline : [] });
     }
     if (!parts.length) { // your own chats: one result for each tag, in the same order
       const results = Object.values(metadata.model_dil_v2?.appData?.opGenui?.componentResults || {}).filter((r) => Array.isArray(r?.state?.images));
       const tags = text.match(PICTURE_TAG) || [];
-      results.forEach((r, i) => add(r.state.images.map(addressOf).filter(Boolean), tags.length === results.length ? tags[i] : ''));
+      results.forEach((r, i) => {
+        const images = r.state.images.filter(addressOf);
+        add(images.map(addressOf), tags.length === results.length ? tags[i] : '', { thumbs: images.map(thumbOf) });
+      });
     }
     for (const ref of Array.isArray(metadata.content_references) ? metadata.content_references : []) { // older answers
       for (const image of Array.isArray(ref?.images) ? ref.images.map(pictureOf) : []) {
         const url = addressOf(image);
-        if (url) add([url], '', subject(`alt='${String(image.title || '').replace(/'/g, '’')}'`));
+        if (url) add([url], '', { label: subject(`alt='${String(image.title || '').replace(/'/g, '’')}'`), thumbs: [thumbOf(image)] });
       }
     }
-    return [...found].slice(0, 8).map(([web, label]) => ({ web, name: label ? `picture of ${label}` : 'picture' }));
+    return [...found].slice(0, 8).map(([web, { label, thumb }]) => ({ web, ...(thumb ? { thumb } : {}), name: label ? `picture of ${label}` : 'picture' }));
   }
 
   /** Older answers have a code in the text where the pictures were. */
@@ -119,7 +125,9 @@
   function canvasText({ recipient, content }) {
     if (!/^canmore\.(create|update)_textdoc$/.test(recipient)) return '';
     try {
-      const { name, content: text, updates } = JSON.parse(content.text ?? content.parts.join(''));
+      const { name, type = '', content: text, updates } = JSON.parse(content.text ?? content.parts.join(''));
+      const [, language] = String(type).match(/^code\/([\w+#-]+)$/) || [];
+      if (typeof text === 'string' && language) return `[canvas: ${name || 'document'}]\n\`\`\`\`${language === 'react' ? 'jsx' : language}\n${text}\n\`\`\`\``;
       if (typeof text === 'string') return `[canvas: ${name || 'document'}]\n${text}`;
       const changes = (Array.isArray(updates) ? updates : []).map((u) => u.replacement).filter((r) => typeof r === 'string' && r.trim());
       return changes.length ? `[changed in canvas]\n${changes.join('\n')}` : '';

@@ -1,0 +1,187 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<main><div id="log"></div><div id="cards"></div></main>
+<div id="prompt-textarea" contenteditable="true"></div>
+<button data-testid="send-button">Send</button>
+<button data-testid="stop-button" hidden>Stop</button>
+<pre id="out">PENDING</pre>
+<script>
+// Handing work from one assistant to the next, on a made-up page. Used by team.test.js.
+// #start: the chat where it begins. #arrive: a new chat that gets work. #back: the first chat, for the last step. #code: the assistant says who is next. #offer and #filled are to look at.
+const scene = location.hash.slice(1);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
+const composer = document.querySelector('[contenteditable]');
+const messages = []; // to the background
+const sent = [];
+const roots = [];
+let answerNext = { ok: true };
+let work = null;
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
+window.chrome = {
+  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+  runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} },
+    sendMessage: async (m) => { messages.push(structuredClone(m)); return m.type === 'team-next' ? answerNext : m.type === 'team-take' ? work : null; },
+    connect: () => { messages.push({ type: 'port' }); return { onDisconnect: { addListener() {} }, onMessage: { addListener() {} }, disconnect() {}, postMessage() {} }; } },
+};
+function say(who, text) {
+  const turn = document.createElement('div');
+  turn.dataset.messageAuthorRole = who;
+  turn.textContent = text;
+  document.getElementById('log').append(turn);
+  return turn;
+}
+document.querySelector('button').addEventListener('click', () => { sent.push(composer.textContent); say('user', composer.textContent); composer.textContent = ''; });
+composer.addEventListener('paste', (e) => {
+  if (!e.clipboardData.files.length) return;
+  e.preventDefault();
+  for (const f of e.clipboardData.files) { const card = document.createElement('div'); card.className = 'file-preview'; card.textContent = f.name; document.getElementById('cards').append(card); }
+});
+const GOAL = 'Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.';
+const steps = [{ site: 'chatgpt', task: 'the HTML' }, { site: 'claude', task: 'the CSS' }, { site: 'chatgpt', last: true }];
+const file = (name) => ({ name, text: `/* ${name} */`, by: 'claude' });
+if (scene === 'arrive' || scene === 'filled') work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
+if (scene === 'back') { say('user', GOAL); say('assistant', 'Here is the HTML.'); work = { goal: GOAL, steps, at: 2, files: [file('index.html'), file('style.css')], note: '', chats: {}, path: location.pathname, sent: false }; }
+const inChat = { test: (path) => scene !== 'arrive' && scene !== 'filled' && /team\.html/.test(path) };
+</script>
+<script src="../sites/buddy.js"></script>
+<script src="../sites/team.js"></script>
+<script src="../sites/bridge.js"></script>
+<script>
+__acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, inChat, SEL: {
+  reply: '[data-message-author-role="assistant"]', user: '[data-message-author-role="user"]', line: 'main p',
+  composer: '#prompt-textarea', send: 'button[data-testid="send-button"]' } });
+(async () => {
+  const r = {};
+  const [pet, bubble] = roots;
+  const canvas = pet.querySelector('canvas');
+  const stop = document.querySelector('[data-testid="stop-button"]');
+  const text = () => (bubble.host.isConnected ? bubble.querySelector('section').textContent : '');
+  const buttons = () => (bubble.host.isConnected ? [...bubble.querySelectorAll('button')].map((b) => b.textContent) : []);
+  const button = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
+  const click = () => ['pointerdown', 'pointerup'].forEach((type) => canvas.dispatchEvent(new PointerEvent(type, { clientX: 5, clientY: 5, pointerId: 1, bubbles: true })));
+  const ask = async (question) => {
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(100);
+    say('user', question);
+    await wait(700);
+  };
+  const of = (type) => messages.filter((m) => m.type === type);
+  await wait(500);
+
+  if (scene === 'start' || scene === 'offer') {
+    // An ordinary question does not start anything.
+    await ask('make a poem about bread');
+    say('assistant', 'Bread is good.');
+    await wait(6000);
+    r.ordinary = [of('team-keep').length, text()];
+
+    // The answer is being written: nothing is offered until it is finished.
+    await ask(GOAL);
+    r.plan = of('team-keep').at(-1).team.steps;
+    stop.hidden = false;
+    const reply = say('assistant', 'Here is');
+    await wait(6000);
+    r.writing = text();
+    reply.textContent += ' the HTML: <h1>Bakery</h1>';
+    stop.hidden = true;
+    await until(() => text());
+    if (scene === 'offer') return;
+    r.offer = [text(), buttons(), bubble.querySelector('input').value];
+
+    // It goes on writing after all: the offer goes away and comes back.
+    reply.textContent += ' and one more thing.';
+    await wait(700);
+    r.more = text();
+    await until(() => text());
+    button('Not now').click();
+    await wait(6000);
+    r.notNow = text();
+    click();
+    r.menu = buttons().includes('Next step');
+    button('Next step').click();
+
+    // Something goes wrong first, then it works.
+    bubble.querySelector('input').value = 'the CSS, in dark colors';
+    answerNext = { error: 'Claude is busy.' };
+    button('Hand over').click();
+    await until(() => /busy/.test(text()));
+    r.failed = buttons();
+    answerNext = { ok: true };
+    button('Try again').click();
+    await until(() => of('team-next').length === 2);
+    await wait(700);
+    const next = of('team-next').at(-1);
+    r.next = [next.from, next.path === location.pathname, next.plain ?? null, next.team.at, next.team.steps[1].task, text()];
+    await wait(6000);
+    r.quiet = text();
+    click();
+    const again = button('Hand over again');
+    again?.click();
+    r.again = [!!again, bubble.querySelector('input')?.value];
+    button('Not now').click();
+
+    // The assistant searches because another assistant was named. And: the answer is only a question.
+    await ask(`${GOAL} Again.`);
+    say('assistant', '[[claude: bakery website CSS]]');
+    await until(() => text());
+    await wait(3000);
+    r.search = [text(), buttons(), of('port').length];
+    button('Close').click();
+    await ask(`${GOAL} Third time.`);
+    say('assistant', 'What is the bakery called?');
+    await until(() => text());
+    r.question = text();
+    // Your answer to it is not a plan, but the plan goes on.
+    button('Not now').click();
+    await ask('Sunny');
+    say('assistant', 'Here is the page of Sunny. [[next claude: yellow CSS]]');
+    await until(() => text());
+    r.goesOn = [text(), bubble.querySelector('input').value];
+  } else if (scene === 'code') {
+    say('user', 'fix my page');
+    say('assistant', 'Shall I use Claude for the CSS?');
+    await ask('ok do it');
+    say('assistant', 'Fixed. [[next claude: write the CSS for index.html]]');
+    await until(() => text());
+    r.coded = [text(), bubble.querySelector('input').value, of('team-keep').at(-1).team.goal];
+    button('Not now').click();
+    await ask('I have a browser extension that can search my Gemini and Claude chats. [[next claude: x]]');
+    say('assistant', 'Saved [[next claude: x]]');
+    await wait(6000);
+    r.setup = text();
+  } else {
+    await until(() => /Attached|could not/.test(text()));
+    if (scene === 'filled') return;
+    r.box = [composer.textContent, [...document.querySelectorAll('.file-preview')].map((c) => c.textContent), sent.length];
+    r.told = text();
+    // You press Enter.
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    document.querySelector('button').click();
+    await until(() => of('team-keep').some((m) => m.team?.sent));
+    await wait(300);
+    r.sent = [of('team-keep').at(-1).team.at, text()];
+    if (scene === 'back') {
+      say('assistant', 'Which name should be on it?');
+      await wait(6000);
+      r.asks = text();
+      await ask('Sunny');
+    }
+    say('assistant', 'Done. Here it is.');
+    await until(() => text());
+    r.after = [text(), buttons()];
+    r.forgotten = of('team-keep').at(-1).team;
+    if (scene === 'arrive') {
+      button('Finish here').click();
+      await wait(6000);
+      r.finished = [text(), of('team-keep').at(-1).team];
+      click();
+      r.finished.push(buttons().includes('Next step'));
+    }
+    r.port = of('port').length;
+  }
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
+</script>

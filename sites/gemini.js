@@ -30,15 +30,23 @@
 
   function textOf(el) {
     let out = '';
+    const codes = []; // code keeps its spaces and lines, and gets marks around it like in the direct way
     (function walk(node) {
       if (node.nodeType === 3) { out += node.data; return; }
       if (node.nodeType !== 1 || node.matches(SEL.hidden)) return;
+      if (node.matches('code-block, pre')) {
+        const code = node.querySelector('pre code, code, pre') || node;
+        const label = node.querySelector('.code-block-decoration');
+        const language = (label ? textOf(label) : '').match(/^[\w+#]+/)?.[0].toLowerCase() || '';
+        out += `\n\0${codes.push(`\`\`\`${language}\n${code.textContent.trimEnd()}\n\`\`\``) - 1}\0\n`;
+        return;
+      }
       const block = BLOCK.test(node.tagName);
       if (block) out += '\n';
       node.childNodes.forEach(walk);
       if (block) out += '\n';
     })(el);
-    return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim();
+    return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim().replace(/\0(\d+)\0/g, (_, i) => codes[i]);
   }
 
   /** The visible text of the open chat, for when Gemini has renamed its message elements. */

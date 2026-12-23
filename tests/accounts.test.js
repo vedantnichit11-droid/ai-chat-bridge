@@ -1,7 +1,7 @@
 // Runs background.js against a fake browser: two Gemini accounts and one ChatGPT account.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { passages, toExchanges, filesIn } from '../lib/find.js';
+import { pick, toExchanges, filesIn } from '../lib/find.js';
 import { webPicture } from '../lib/sources.js';
 import { withAccount, isAccountPath, isSearchPath } from '../lib/account.js';
 
@@ -164,7 +164,7 @@ test('keeps the follow-up answer and leaves out this extension’s own searches'
     { role: 'You', text: 'how to run gpt-oss-20b' }, { role: 'Gemini', text: long },
     { role: 'You', text: 'just list what to put, no yap' }, { role: 'Gemini', text: 'Context Length: 4096' },
   ];
-  const text = passages(toExchanges(turns), ['gpt', 'oss', '20b', 'settings'], 3000);
+  const text = pick(toExchanges(turns), ['gpt', 'oss', '20b', 'settings'], 3000).text;
   assert.ok(text.length <= 3000);
   assert.match(text, /Context Length: 4096/);
   assert.doesNotMatch(text, /old copied answer|\[\[chatgpt/);
@@ -271,6 +271,7 @@ test('ChatGPT: pictures from the web in an answer', async () => {
     assert.equal(atob(parts.join('')), 'abc');
     await assert.rejects(webPicture(turns[2].files[0], async () => {}), { code: 'file_failed' });
     await assert.rejects(webPicture({ web: 'https://evil.example/x.png' }, async () => {}), { code: 'file_failed' });
+    assert.equal(turns[0].files[0].thumb, at('small', 'inline'), 'the preview uses the small one');
     assert.deepEqual(fetched, [[at('big', 'fullsize'), 'omit'], [at('gone', 'x'), 'omit']], 'only from the picture server, and without your login');
   } finally { globalThis.fetch = old; delete globalThis.FileReader; }
 });

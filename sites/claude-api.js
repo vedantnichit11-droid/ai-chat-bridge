@@ -228,9 +228,10 @@
   }
 
   /** The places a file can be, best first. Each gives a blob or throws. */
-  async function* places({ chat, id, path, name, upload, picture, made, attachment }) {
+  async function* places({ chat, id, path, name, upload, picture, made, attachment, small }) {
     const root = await base();
     const workspaceId = await org();
+    if (small && picture) yield () => download(`/api/${encodeURIComponent(workspaceId)}/files/${encodeURIComponent(id)}/thumbnail`);
     const sandbox = (p) => download(`${root}/conversations/${encodeURIComponent(chat)}/wiggle/download-file?path=${encodeURIComponent(p)}`);
     if (path) yield () => sandbox(path);
     if (id) yield () => download(`${root}/files/${encodeURIComponent(id)}/contents`);

@@ -1,17 +1,20 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, placeIn, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
-import { findChats, passages, isCut, shares } from './lib/find.js';
+import { findChats, pick, shares } from './lib/find.js';
 import { BridgeError, closeTabs } from './lib/tabs.js';
 import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture } from './lib/sources.js';
+import { listen as listenForTeam } from './lib/team.js';
 
 const NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
 const direct = { chatgpt: chatgptSource, claude: claudeSource };
 const MAX_SHOWN = 3;
 const TOTAL = 16000; // most characters of old chats put in one message. What does not fit can be attached as a file
+const SHORT = 2500; // the same, if you send files: those matter more
 const MAX_FULL = 2000000; // most characters of one chat in such a file
 const WHOLE = /\b(whole|entire|complete|full)\s+(\w+\s+)?(text|chat|conversation|thing|essay|story|document|doc|article|script|code|answer|reply|message|notes?)\b|\ball of it\b|\bword for word\b/i;
 const MAX_ACCOUNTS = 6;
 const MAX_FILES = 10; // the most Gemini accepts in one message
+const MAX_PREVIEW = 20 * 1024 * 1024; // larger pictures are not loaded just to show them small
 
 // Browsers slow down timers in background tabs to about one a second. Timers here are not slowed.
 chrome.runtime.onMessage.addListener((msg, _, respond) => {
@@ -37,6 +40,8 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   return true;
 });
 
+listenForTeam(); // handing work from one assistant to the next
+
 // Show new people what to do. Updates do not open it again.
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install') chrome.tabs.create({ url: 'welcome.html' });
@@ -53,6 +58,36 @@ function oneAtATime(job, status, work) {
   });
   geminiQueue = mine.catch(() => {}).then(() => { geminiWaiting--; });
   return mine;
+}
+
+/** Gets one file in parts. `sources` keeps one tab for all files from the same site. Returns its type. */
+function handOver(job, sources, file, onPart) {
+  if (file.web) return webPicture(file.small && file.thumb ? { web: file.thumb } : file, onPart);
+  if (file.from === 'gemini') return geminiFile(job, file, onPart);
+  return (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
+}
+
+/** Small copies of pictures for the box, one after another. If one cannot be shown, the box keeps its name. */
+function sendPreviews(port) {
+  const job = { cancelled: false, tabs: new Set() };
+  port.onDisconnect.addListener(() => { job.cancelled = true; closeTabs(job); });
+  const send = (msg) => { if (!job.cancelled) port.postMessage(msg); };
+  port.onMessage.addListener(async ({ files }) => {
+    const sources = {};
+    for (const [i, file] of files.slice(0, MAX_FILES).entries()) {
+      if (job.cancelled) break;
+      if (file.size > MAX_PREVIEW) continue;
+      try {
+        const parts = [];
+        const type = await handOver(job, sources, { ...file, small: true }, async (data) => { parts.push(data); });
+        send({ type: 'preview', i, data: await globalThis.__acbDownload.shrink(parts, type) });
+      } catch (e) {
+        if (STOP.has(e.code)) break; // the site wants a break, and a preview is only an extra
+      }
+    }
+    send({ type: 'end' });
+    await closeTabs(job);
+  });
 }
 
 /** Sends the files you ticked to the page that asked, one part at a time. They are never written to disk. */
@@ -72,7 +107,7 @@ function sendFiles(port) {
           if (job.cancelled) resolve(); // nobody is left to answer
           else send({ type: 'part', i, data });
         });
-        const type = file.web ? await webPicture(file, onPart) : file.from === 'gemini' ? await geminiFile(job, file, onPart) : await (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
+        const type = await handOver(job, sources, file, onPart);
         send({ type: 'file', i, mime: type });
       } catch (e) {
         send({ type: 'failed', i, text: e.message, code: e.code || 'unexpected' });
@@ -85,6 +120,7 @@ function sendFiles(port) {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name === 'files') { sendFiles(port); return; }
+  if (port.name === 'previews') { sendPreviews(port); return; }
   if (port.name !== 'search') return;
   const job = { cancelled: false, tabs: new Set(), page: null };
   const send = (msg) => { if (!job.cancelled) port.postMessage(msg); };
@@ -106,7 +142,7 @@ chrome.runtime.onConnect.addListener((port) => {
     async function searchIn({ source, request }) {
       // "Get my website and zip it": the ZIP does not exist yet, so do not look for one.
       const parsed = parseTasks(request.split(/\s*[|\n]\s*/).map((r) => withoutType(r, resultType(message)) || r).join(' | '));
-      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type }));
+      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message) }));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
       const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
       const result = direct[source]
@@ -235,9 +271,9 @@ async function findAll(tasks, options, find, type) {
 
   more = more.filter((c, i) => !isShown(shown, c) && more.findIndex((m) => idOf(m.url) === idOf(c.url)) === i).slice(0, 5);
   const texts = shown.map((c) => c.exchanges.join('\n\n'));
-  const sizes = shares(texts.map((t) => t.length), options.total || TOTAL);
+  const sizes = sizesOf(texts.map((t) => t.length), options.total || TOTAL, many || task.count > 1 || !!task.range);
   return {
-    chats: shown.map((c, i) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: c.gone || [], ...textOf(c, texts[i], sizes[i], options.whole) })),
+    chats: shown.map((c, i) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: missingFiles(c, type), ...textOf(c, texts[i], sizes[i], options.whole) })),
     missing,
     failed,
     notes: [...notes],
@@ -245,11 +281,28 @@ async function findAll(tasks, options, find, type) {
   };
 }
 
-/** The text of a chat for the message. If it does not all fit, also `full` for a file. cut: that file is probably needed. */
+/** Names of files that cannot be downloaded. Gemini also lists headings such as "2. style.css". Files that were found, or that you did not ask for, are left out. */
+function missingFiles({ gone = [], files = [] }, type) {
+  const names = [...new Set(gone.map((name) => name.replace(/^\d+[.)]\s*/, '')))];
+  return names.filter((name) => !files.some((f) => f.name.toLowerCase() === name.toLowerCase()) && (!type || isType(name, type)));
+}
+
+/** The best match comes first and gets most of the room, so chats that only may fit do not push it out. equal: you asked for several. */
+function sizesOf(lengths, total, equal) {
+  if (equal || lengths.length < 2) return shares(lengths, total);
+  const rest = shares(lengths.slice(1), Math.max(total - lengths[0], Math.floor(total * 0.25)));
+  return [Math.min(lengths[0], total - rest.reduce((a, b) => a + b, 0)), ...rest];
+}
+
+/**
+ * The text of a chat for the message. If it does not all fit, also `full` for a file. cut: that file is probably needed.
+ * short: less text, for a message with files. Not if you asked for a certain place in the chat, because then you want to read it.
+ */
 function textOf(c, all, size, whole) {
-  const excerpt = passages(c.exchanges, c.words, size, c.fromStart);
-  if (all.length <= size) return { excerpt };
-  return { excerpt, full: all.slice(0, MAX_FULL), cut: whole || isCut(c.exchanges, c.words, excerpt, c.fromStart), older: c.older || all.length > MAX_FULL };
+  const { text: excerpt, cut } = pick(c.exchanges, c.words, size, c);
+  const short = excerpt.length > SHORT && !c.place ? pick(c.exchanges, c.words, SHORT, c).text : undefined;
+  if (all.length <= size) return { excerpt, short };
+  return { excerpt, short, full: all.slice(0, MAX_FULL), cut: whole || cut, older: c.older || all.length > MAX_FULL };
 }
 
 const TIME = {
@@ -279,7 +332,7 @@ function choose(chats, parsed, max) {
     if (parsed.type) best = [...new Set([...strong.slice(0, 1), ...strong.filter(hasType), ...sorted.filter(hasType), ...best])];
   }
   const fromStart = parsed.mode === 'oldest';
-  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart }));
+  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart, place: parsed.place }));
 }
 
 /** Names of other chats that look right, so the assistant can ask which one you meant. */

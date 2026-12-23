@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<pre id="out">PENDING</pre>
+<script>
+// The buddy on an empty page. Used by buddy.test.js.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits for something to happen, however busy the computer is. */
+const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
+const stored = [];
+let give; // answers with the saved settings
+let changed;
+let shadow;
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { return (shadow = attach.call(this, { mode: 'open' })); };
+window.chrome = { storage: { local: { get: () => new Promise((resolve) => { give = () => resolve({ buddyAt: { x: 99999, y: 50 } }); }), set: async (o) => { stored.push(o); } }, onChanged: { addListener: (f) => { changed = f; } } } };
+</script>
+<script src="../sites/buddy.js"></script>
+<script>
+(async () => {
+  const r = {};
+  const buddy = globalThis.__acbBuddy;
+  const canvas = shadow.querySelector('canvas');
+  /** The page shows this mood, and something is really drawn. */
+  const is = (mood) => buddy.mood === mood && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v) => v);
+  const at = () => { const b = buddy.at(); return [Math.round(b.left), Math.round(b.top)]; };
+  const point = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+  const click = () => { point('pointerdown', 5, 5); point('pointerup', 5, 5); };
+  give();
+  await Promise.resolve().then(() => {}).then(() => {});
+  r.first = is('hi');
+  const moods = ['idle', 'hi', 'search', 'idea', 'found', 'puzzled', 'carry', 'dizzy', 'happy', 'sleep'];
+  r.different = new Set(moods.map((m) => buddy.draw(m, 5).join())).size;
+  r.onlyKnownColors = moods.every((m) => [0, 5, 23].every((t) => buddy.draw(m, t).every((c) => !c || buddy.COLORS[c])));
+  const has = (grid) => ['chatgpt', 'gemini', 'claude'].map((c) => (grid.filter((x) => x === c).length > 25 ? 1 : 0));
+  r.arms = [[], ['gemini'], ['chatgpt', 'claude']].map((apps) => has(buddy.draw('search', 9, false, apps)));
+  const sizes = [1, 3, 5, 9].map((t) => buddy.draw('search', t, false, ['gemini']).filter((c) => c === 'gemini').length);
+  r.grows = sizes.every((s, i) => !i || s >= sizes[i - 1]) && sizes[3] > sizes[0] + 20;
+  // Only the outline may touch the edge.
+  r.inside = moods.every((m) => [[], ['gemini'], ['chatgpt', 'claude']].every((apps) => [1, 2, 4, 5, 8, 9, 12, 23].every((t) => buddy.draw(m, t, true, apps).every((c, i) => {
+    const [x, y] = [i % buddy.W, Math.floor(i / buddy.W)];
+    return !c || c === 'line' || (x && y && x < buddy.W - 1 && y < buddy.H - 1);
+  }))));
+  r.start = [at()[0] + canvas.offsetWidth <= innerWidth, at()[1]];
+  await until(() => buddy.mood === 'idle');
+  r.calm = is('idle');
+  buddy.feel('search', ['gemini']);
+  r.colors = [buddy.apps];
+  buddy.feel('found');
+  r.colors.push(buddy.apps);
+  buddy.feel('idle');
+  r.colors.push(buddy.apps);
+  buddy.feel('search');
+  click();
+  r.busy = is('search');
+  buddy.feel('idle');
+  click();
+  r.hello = is('hi');
+  await until(() => buddy.mood === 'idle');
+  point('pointerdown', 10, 10);
+  const [x, y] = at();
+  point('pointermove', 10 - x + 30, 10 - y + 40);
+  point('pointerup', 10 - x + 30, 10 - y + 40);
+  r.moved = [at(), stored.at(-1), is('hi')];
+  // It sticks to the nearest corner or middle of a side, also if the window changes.
+  const [right, bottom] = [innerWidth - canvas.offsetWidth, innerHeight - canvas.offsetHeight];
+  r.spots = [[right / 2, 5], [right, 0], [right, bottom / 2], [right, bottom], [right / 2, bottom], [0, bottom], [3, bottom / 2], [right / 2 - 30, bottom / 2 + 90], [5, 5]].map(([a, b]) => {
+    const { left: c, top: d } = canvas.getBoundingClientRect(); // it may still be sliding
+    point('pointerdown', c, d); point('pointermove', a, b); point('pointerup', a, b);
+    return Object.values(stored.at(-1).buddyAt);
+  });
+  await wait(4000);
+  const seen = canvas.getBoundingClientRect();
+  r.arrived = [Math.round(seen.left), Math.round(seen.top)];
+  document.documentElement.lastElementChild.remove(); // the page cleared everything
+  await until(() => canvas.isConnected);
+  r.returned = canvas.isConnected;
+  buddy.feel('happy');
+  buddy.feel('idle');
+  r.happy = is('happy');
+  await until(() => buddy.mood === 'idle');
+  const now = Date.now;
+  Date.now = () => now() + 110000; // not yet two minutes
+  await wait(1000);
+  r.stillAwake = is('idle');
+  Date.now = () => now() + 125000;
+  await until(() => buddy.mood === 'sleep');
+  r.asleep = is('sleep');
+  canvas.dispatchEvent(new PointerEvent('pointerenter'));
+  r.awake = is('idle');
+  changed({ buddy: { newValue: false } }, 'local');
+  await wait(1000);
+  r.off = canvas.isConnected;
+  changed({ buddy: { newValue: true } }, 'local');
+  r.on = [canvas.isConnected, at()];
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
+</script>

@@ -3,15 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
+import { placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
 import { takeDates, timeFit } from '../lib/dates.js';
-import { passages, shares, pageInText } from '../lib/find.js';
+import { pick, shares, codeFiles, toExchanges } from '../lib/find.js';
+import { codeIn } from '../lib/code.js';
 import '../sites/gemini-files.js';
 
 const DAY = 86400000;
 const listeners = {};
 const on = (name) => ({ addListener: (f) => { listeners[name] = f; } });
 let site; // { method: (...args) => value }, for the site being asked
+const always = { recent: async () => [], layout: () => [] }; // every site script has these. Without an answer, the search waits for them
 let calls = [];
 let home;
 globalThis.chrome = {
@@ -27,7 +29,7 @@ globalThis.chrome = {
     if (!args) return [{}];
     const [, method, a] = args;
     calls.push([method, ...a]);
-    try { return [{ result: { ok: true, value: await site[method](...a) } }]; } catch (e) { return [{ result: { ok: false, code: e.code, error: e.message } }]; }
+    try { return [{ result: { ok: true, value: await (site[method] || always[method])(...a) } }]; } catch (e) { return [{ result: { ok: false, code: e.code, error: e.message } }]; }
   } },
 };
 await import('../background.js');
@@ -86,7 +88,7 @@ test('the setup texts: short enough, and every example in them works', () => {
   const html = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
   for (const [name, word] of [['forChatGPT', 'gemini'], ['forGemini', 'chatgpt'], ['forClaude', 'chatgpt']]) {
     const text = html.match(new RegExp(`<template id="${name}">([^]*?)</template>`))[1];
-    assert.ok(text.length < 1700, `${name} is ${text.length} long`);
+    assert.ok(text.length < 2300, `${name} is ${text.length} long`);
     assert.doesNotMatch(text, /[<>&]/);
     if (name === 'forGemini') { // Gemini refuses the long one
       assert.ok(text.length < 800, `${text.length} long`);
@@ -459,8 +461,98 @@ test('the html file from the latest chat', async () => {
   turns = { 1: reply(`Old one:\n\`\`\`html\n<html>old</html>\n\`\`\`\nNew:\n\`\`\`html\n${web}\n\`\`\`\nEnjoy`) };
   const r = await ask('latest html file', { source: 'chatgpt', message: REAL });
   assert.deepEqual(r.chats.map((c) => [c.title, c.files[0].name, c.files[0].text, c.files[0].fits]), [['New', 'index.html', web, true]]);
-  assert.equal(pageInText([{ role: 'ChatGPT', text: `[canvas: page]\n${web}` }])[0].text, web);
-  assert.deepEqual(pageInText([{ role: 'You', text: `\`\`\`html\n${web}\n\`\`\`` }, { role: 'ChatGPT', text: '```html\n<b>bit</b>\n```' }]), [], 'not what you pasted, and not a small piece');
+  assert.equal(codeFiles([{ role: 'ChatGPT', text: `[canvas: page]\n${web}` }], [])[0].text, web);
+  assert.deepEqual(codeFiles([{ role: 'You', text: `\`\`\`html\n${web}\n\`\`\`` }, { role: 'ChatGPT', text: '```html\n<b>bit</b>\n```' }], []), [], 'not what you pasted, and not a small piece');
+});
+
+const css = (color, n = 12) => Array.from({ length: n }, (_, i) => `.${color}-${i} { color: ${color}; }`).join('\n');
+const block = (language, text) => `\`\`\`${language}\n${text}\n\`\`\``;
+
+test('code written in an answer gets a file name', () => {
+  const names = (text) => codeIn(text).map((f) => f.name);
+  const long = css('red');
+  assert.deepEqual(codeIn(`Here:\n${block('css', long)}\nSave this as main.css in the same folder as your index.html.`), [{ name: 'main.css', text: long }], 'named after the code');
+  assert.deepEqual(names(`### 1. \`index.html\`\n${block('html', `<!DOCTYPE html>\n<html></html>`)}\n### 2. css/theme.css\n${block('css', long)}\n**app.js**\n${block('javascript', long)}`), ['index.html', 'theme.css', 'app.js'], 'named before the code');
+  assert.deepEqual(names(`${block('css title="a.css"', long)}\n${block('js', `// src/b.js\n${long}`)}\n${block('', `/* c.css */\n${long}`)}`), ['a.css', 'b.js', 'c.css'], 'named inside');
+  assert.deepEqual(names(`${block('css', long)}\n${block('python', long)}\n${block('jsx', long)}`), ['style.css', 'code.py', 'App.jsx'], 'not named');
+  assert.deepEqual(names(`With Node.js you can do this:\n${block('js', long)}\nCreate style.css and link it from index.html:\n${block('css', long)}`), ['script.js', 'style.css']);
+  assert.deepEqual(names(`Your folder with index.html:\n${block('', 'site/\n├── index.html\n├── style.css\n├── script.js\n└── img/\n    └── a.png')}\n${block('bash', long)}\n${block('css', '.a { color: red; }')}\n${block('json', long)}`), [], 'a folder tree, commands and small examples are not files');
+  assert.deepEqual(names(`${block('json', long).replace('json', 'json package.json')}`), ['package.json']);
+  assert.deepEqual(names(`Base:\n${block('css', long)}\nPhones:\n${block('css', css('blue'))}\nAll of it again:\n${block('css', `${long}\n.b { top: 0; }`)}`), ['style.css', 'style-2.css', 'style.css'], 'two parts, and a new version');
+  assert.equal(codeIn(`1. Do this:\n   \`\`\`css\n${long.replace(/^/gm, '   ')}\n   \`\`\``)[0].text, long, 'inside a list');
+  assert.equal(codeIn(`\`\`\`css\n${long}`)[0].text, long, 'the answer was cut off');
+  assert.equal(codeIn(`\`\`\`\`md notes.md\n${long}\n${block('css', 'x')}\n\`\`\`\``)[0].text, `${long}\n${block('css', 'x')}`, 'code inside code');
+});
+
+test('several versions of a file, and several files with the same name', () => {
+  const say = (text, files) => ({ role: 'Gemini', text, files });
+  const you = (text) => ({ role: 'You', text });
+  const list = (turns, words = [], real = []) => codeFiles(turns, words, false, real).map((f) => [f.name, f.text, f.old ? 'old' : f.other ? 'other' : '']);
+  const first = css('red', 40);
+  const second = `${first}\n.new { top: 1px; }`;
+  assert.deepEqual(list([you('dmart css'), say(block('css', first)), you('add new'), say(block('css', second))]), [['style.css', second, ''], ['style.css', first, 'old']]);
+  const bit = css('red', 9);
+  assert.deepEqual(list([you('dmart css'), say(block('css', first)), you('only the change'), say(block('css', bit))]), [['style.css', first, ''], ['style.css', bit, 'old']], 'a few changed lines are not the whole file');
+  const other = css('blue', 30);
+  const two = [you('dmart css'), say(block('css', first)), you('calculator css'), say(block('css', other))];
+  assert.deepEqual(list(two, ['dmart']), [['style.css', first, ''], ['style.css', other, 'other']], 'the one you asked about');
+  assert.deepEqual(list(two), [['style.css', other, ''], ['style.css', first, 'other']], 'otherwise the newest');
+  assert.deepEqual(list(two, [], [{ name: 'main.css', turn: 0 }]), [['style.css', other, '']], 'a real file replaces the text it came with, not newer text');
+  assert.deepEqual(list(two, [], [{ name: 'x.css', mine: true, turn: 1 }]).length, 2, 'a file you uploaded does not');
+});
+
+test('the CSS Gemini wrote with a page from ChatGPT is found', async () => {
+  const REAL = 'can you get the css file from gemini and combine it with the html file'; // what a user typed
+  assert.deepEqual([fileType('DMart website CSS file', REAL), fileType('html and css files dmart'), fileType('dmart website', REAL), fileType('style.css dmart'), fileType('python script budget'), fileType('make a div red css'), fileType('css grid help'), fileType('nodejs setup', 'node.js help from claude'), fileType('app.js calculator')],
+    ['CSS', '', '', 'CSS', 'Python', '', '', '', 'JavaScript']);
+  for (const q of ['latest code', 'latest update', 'latest']) assert.equal(parseRequest(q).mode, 'recent', q);
+  assert.deepEqual(parseRequest('latest website code').words, ['website', 'code']);
+  assert.equal(asksForFiles('html and css files dmart'), true);
+  assert.equal(resultType('get my dmart page from chatgpt and make a css file for it'), 'CSS');
+  const dmart = css('red', 40);
+  const turns = [{ role: 'You', text: 'make a calculator' }, { role: 'Gemini', text: `1. index.html\n${block('html', '<!DOCTYPE html>\n<html>calculator</html>')}\n2. style.css\n${block('css', css('blue', 20))}` },
+    { role: 'You', text: 'make a css file for my DMart website from chatgpt' }, { role: 'Gemini', text: '[[chatgpt: DMart website]]' },
+    { role: 'You', text: 'Results from my ChatGPT chats for “DMart website”\nOLD PASTE' }, { role: 'Gemini', text: `Here is the style.css:\n${block('css', dmart)}\nSave this as style.css.` },
+    { role: 'You', text: 'thanks' }, { role: 'Gemini', text: '[[chatgpt: something else]]' }, { role: 'You', text: 'Results from my ChatGPT chats for “something else”' }, { role: 'Gemini', text: 'only repeats it' }];
+  site = { search: async () => [chat(1, 'JavaScript Calculator Web App Design', 1)], read: async (n) => ({ ...page(n, ''), turns, gone: ['1. index.html', '2. style.css', 'style.css', 'extra.css', '3. script.js'] }) };
+  const r = await ask('DMart website CSS file', { message: REAL });
+  assert.equal(r.fileType, 'CSS');
+  assert.deepEqual(r.chats[0].files.map((f) => [f.name, f.fits, f.text === dmart, !!f.other]), [['style.css', true, true, false], ['style.css', true, false, true], ['index.html', false, false, false]]);
+  assert.deepEqual(r.chats[0].gone, ['extra.css'], 'not the ones that were found, or other kinds');
+  assert.match(r.chats[0].excerpt, /make a css file for my DMart website/);
+  assert.doesNotMatch(r.chats[0].excerpt, /OLD PASTE|only repeats it|\[\[/);
+  assert.equal(toExchanges(turns).length, 3, 'the question and the answer that made something stay');
+});
+
+test('many ways to ask for a new ZIP, and for one that exists', () => {
+  const REAL = 'can bundle everything up and fix the bugs and finally make zip for the bulletin board website take the files from gemini'; // what a user typed
+  for (const m of [REAL, 'take the files from gemini and make zip', 'make zip file of my site from gemini', 'get everything from gemini and give me zip', 'zip my portfolio website from gemini', 'zip up the bulletin board website from gemini',
+    'get the files from gemini then zip', 'create zip with all the files', 'get the site from gemini and finally send me a zip']) {
+    assert.deepEqual([resultType(m), fileType('bulletin board website', m), asksForFiles('bulletin board website', m)], ['ZIP', '', true], m);
+  }
+  for (const m of ['get the zip from gemini', 'get my portfolio zip from gemini', 'find the zip claude made', 'make the zip from gemini better', 'open gemini and give me the zip from my site', 'get the latest zip my website from gemini', 'go to gemini and give me a zip from there']) {
+    assert.deepEqual([resultType(m), fileType('bulletin board website', m)], ['', 'ZIP'], m);
+  }
+  assert.equal(resultType('make pdf from my gemini notes'), 'PDF');
+  assert.equal(resultType('get my site from gemini and make images bigger'), '');
+});
+
+test('small pictures for the box: one that fails is skipped, and a limit stops the rest', async () => {
+  const asked = [];
+  const { shrink } = globalThis.__acbDownload;
+  globalThis.__acbDownload.shrink = async (parts, type) => `${type}:${parts.join('')}`;
+  site = { fileOpen: async (f) => { asked.push([f.id, f.small]); if (f.id === 'gone') error('file_gone'); if (f.id === 'limit') error('rate_limit'); return { key: f.id, parts: 2, type: 'image/png' }; }, filePart: async (key, n) => key + n, fileClose: async () => {} };
+  const get = (...files) => new Promise((resolve) => {
+    const port = open('previews');
+    port.got = (m) => { if (m.type === 'end') resolve(port.sent.slice(0, -1)); };
+    port.say({ files: files.map((f) => ({ from: 'chatgpt', ...f })) });
+  });
+  try {
+    assert.deepEqual(await get({ id: 'a' }, { id: 'gone' }, { id: 'huge', size: 5e7 }, { id: 'b' }), [{ type: 'preview', i: 0, data: 'image/png:a0a1' }, { type: 'preview', i: 3, data: 'image/png:b0b1' }]);
+    assert.deepEqual(asked, [['a', true], ['gone', true], ['b', true]], 'very large pictures are not loaded');
+    assert.deepEqual(await get({ id: 'limit' }, { id: 'c' }), []);
+    assert.equal(asked.length, 4);
+  } finally { globalThis.__acbDownload.shrink = shrink; }
 });
 
 test('working on a website needs its files, also if you do not say "file"', async () => {
@@ -519,6 +611,81 @@ test('a very long text is not cut off without a way to get all of it', async () 
   assert.equal(main(await ask('dragon story', { source: 'chatgpt', message: 'get the whole chat about my dragon story' })).cut, true);
 });
 
+test('the last question of a very long chat arrives whole, from the right place', async () => {
+  // A user got half a formula: "\\frac{\\partial…"
+  const q = (n) => [{ role: 'You', text: n === 1 ? 'here is my ACM assignment, solve question 1' : `now question ${n}` },
+    { role: 'ChatGPT', text: `Answer ${n}.\n\n${'Some explanation of this step.\n\n'.repeat(90)}2. Chain rule\n\n\\[\n\\frac{\\partial L}{\\partial w} = ${n}\n\\]\n\nEND ${n}` }];
+  let turns = Array.from({ length: 30 }, (_, i) => q(i + 1)).flat();
+  site = { search: async () => [chat(1, 'ACM assignment', 5), chat(2, 'ACM assignment ideas', 9), chat(3, 'ACM assignment rules', 8)], read: async (n) => ({ ...page(n, ''), turns: n === id(1) ? turns : [{ role: 'You', text: `acm assignment ${'notes. '.repeat(3000)}` }] }) };
+  const get = async (m, request) => (await ask(request, { source: 'chatgpt', message: m })).chats.find((c) => c.title === 'ACM assignment');
+  const whole = (text) => { // every formula and answer that starts also ends
+    assert.equal(text.split('\\[').length, text.split('\\]').length);
+    assert.equal((text.match(/Answer \d/g) || []).length, (text.match(/END \d/g) || []).length);
+  };
+  const m = 'get me the last question of from the acm assignment';
+  for (const request of ['acm assignment last question', 'acm assignment', 'last question acm assignment']) {
+    const c = await get(m, request);
+    assert.ok(c, request);
+    assert.match(c.excerpt, /now question 30[^]*= 30\n\\\]\n\nEND 30$/, request);
+    assert.match(c.excerpt, /here is my ACM assignment/, 'and where the assignment was explained');
+    assert.deepEqual([c.cut, c.short, c.excerpt.length <= 16000], [false, undefined, true]);
+    whole(c.excerpt);
+  }
+  const first = await get('what was the first question of my acm assignment', 'acm assignment first question');
+  assert.match(first.excerpt, /^You: here is my ACM assignment[^]*END 1/);
+  const other = await get('explain my acm assignment', 'acm assignment');
+  whole(other.excerpt);
+  assert.ok(other.short.length <= 2500 && other.short.length > 500);
+  // One answer that is too long by itself: cut after a paragraph, and the whole chat is offered as a file.
+  turns = [...q(1), { role: 'You', text: 'now question 2' }, { role: 'ChatGPT', text: 'Step.\n\n\\[\nx = \\frac{1}{2}\n\\]\n\n'.repeat(1500) }];
+  const long = await get(m, 'acm assignment last question');
+  assert.equal(long.cut, true);
+  assert.match(long.excerpt, /now question 2/);
+  assert.match(long.excerpt, /\[…\][^]*\\\]\s*$/, 'the end of it');
+  // One answer to the whole assignment, and a question by its number.
+  const all = Array.from({ length: 20 }, (_, i) => `## Question ${i + 1}\n\nAnswer ${i + 1}. ${'Some explanation here.\n\n'.repeat(90)}END ${i + 1}`).join('\n\n');
+  turns = [{ role: 'You', text: 'solve my ACM assignment, all questions' }, { role: 'ChatGPT', text: all }];
+  assert.match((await get(m, 'acm assignment last question')).excerpt, /^You: solve my ACM assignment[^]*\[…\][^]*Answer 20\. [^]*END 20$/);
+  for (const [text, request] of [['get question 15 of my acm assignment', 'acm assignment question 15'], ['get the 15th question from the acm assignment', 'acm assignment'], ['q15 of acm assignment', 'acm assignment q15']]) {
+    const { excerpt } = await get(text, request);
+    assert.match(excerpt, /^You: solve my ACM[^]*Question 15\n[^]*END 15/, text);
+    assert.ok(excerpt.length <= 16000);
+  }
+  turns = Array.from({ length: 30 }, (_, i) => q(i + 1)).flat();
+  const nth = await get('get question 22 of my acm assignment', 'acm assignment question 22');
+  assert.match(nth.excerpt, /now question 22[^]*END 22/);
+  assert.doesNotMatch(nth.excerpt, /END (21|23|30)/, 'and not the others');
+  whole(long.excerpt);
+});
+
+test('a place in a chat is not a time', () => {
+  const p = (t) => { const r = parseRequest(t); return [r.mode, r.words.join(' '), r.order, r.place]; };
+  assert.deepEqual(p('last question of the acm assignment'), ['search', 'acm assignment', undefined, 'last']);
+  assert.deepEqual(p('last acm question'), ['search', 'acm', undefined, 'last']);
+  assert.deepEqual(p('last 3 messages of my budget chat'), ['search', 'budget', undefined, 'last']);
+  assert.deepEqual(p('second question of acm assignment'), ['search', 'acm assignment', undefined, '2']);
+  assert.deepEqual(p('iphone 15 problems'), ['search', 'iphone 15 problems', undefined, '']);
+  assert.deepEqual(p('last acm assignment question'), ['search', 'acm assignment', undefined, 'last']);
+  assert.deepEqual(p('latest chat about calculus problem'), ['search', 'calculus problem', 'newest', '']);
+  assert.equal(p('first year physics question')[3], '');
+  assert.equal(placeIn('answer my last question using the notes from gemini'), '');
+  assert.equal(placeIn('answer the last question of my acm chat'), 'last');
+  assert.deepEqual(p('last question'), ['recent', '', undefined, 'last']);
+  assert.deepEqual(p('last question of my latest budget chat'), ['search', 'budget', 'newest', 'last']);
+  assert.deepEqual(p('my latest budget chat'), ['search', 'budget', 'newest', '']);
+  assert.deepEqual(p('the last of us part 2').slice(0, 1).concat(p('the last of us part 2')[3]), ['search', '']);
+  assert.deepEqual([placeIn('answer my last question'), placeIn('get the last question i asked claude'), placeIn('what did we do last week')], ['', 'last', '']);
+});
+
+test('long texts are cut quickly, also when they are one line or all code', () => {
+  for (const text of ['acm'.repeat(300000), `\`\`\`js\n${'const acm = 1;\n'.repeat(60000)}\`\`\``, 'an acm $$ x $$ thing. '.repeat(40000)]) {
+    const at = Date.now();
+    const { length } = pick([text], ['acm'], 16000).text;
+    assert.ok(length <= 16000 && length > 10000, `${length}`);
+    assert.ok(Date.now() - at < 5000, `${Date.now() - at} ms`);
+  }
+});
+
 test('results wait in memory for the tab that goes back, once', async () => {
   const kept = {};
   const old = chrome.storage.session;
@@ -546,6 +713,6 @@ test('when more than one file is meant', () => {
 
 test('text from the start or the end stays inside the limit', () => {
   const list = ['A'.repeat(300), 'Z'.repeat(300)];
-  assert.match(passages(list, [], 100, true), /^A{99}…$/);
-  assert.match(passages(list, [], 100), /^…Z{99}$/);
+  assert.match(pick(list, [], 100, { fromStart: true }).text, /^A{99}…$/);
+  assert.match(pick(list, [], 100).text, /^…Z{99}$/);
 });

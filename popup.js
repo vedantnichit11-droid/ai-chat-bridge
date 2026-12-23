@@ -8,9 +8,10 @@ async function copy(button, text) {
 }
 
 // Saved: these settings and the names of your Google accounts. Never chats.
-const saved = await chrome.storage.local.get(['account', 'accountEmail', 'accounts', 'accountsAt', 'autoSend']);
+const saved = await chrome.storage.local.get(['account', 'accountEmail', 'accounts', 'accountsAt', 'autoSend', 'buddy']);
 let accounts = saved.accounts || {};
 $('autoSend').checked = !!saved.autoSend;
+$('buddy').checked = saved.buddy !== false;
 
 function showAccounts() {
   const slots = Object.keys(accounts).sort((a, b) => a - b);
@@ -74,6 +75,8 @@ $('account').addEventListener('change', () => {
 });
 $('rescan').addEventListener('click', scan);
 $('autoSend').addEventListener('change', () => chrome.storage.local.set({ autoSend: $('autoSend').checked }));
+
+$('buddy').addEventListener('change', () => chrome.storage.local.set({ buddy: $('buddy').checked }));
 
 $('guide').addEventListener('click', () => chrome.tabs.create({ url: 'welcome.html' }));
 

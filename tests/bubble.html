@@ -1,0 +1,192 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<main><div id="log"></div></main>
+<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>
+<button class="send-button" aria-label="Send message">Send</button>
+<pre id="out">PENDING</pre>
+<script>
+// The octopus and its speech bubble together, on a made-up Gemini page. Used by bubble.test.js.
+// To look at it, add #menu, #found, #middle, #left, #tucked or #short to the address.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits for something to happen, however busy the computer is. */
+const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
+const composer = document.querySelector('[contenteditable]');
+const requests = [];
+const roots = [];
+let reply;
+let changed;
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
+window.chrome = {
+  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener(f) { changed = f; } } },
+  runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} }, sendMessage: async () => null,
+    connect: () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener(f) { reply = f; } }, disconnect() {}, postMessage(m) { requests.push(m); } }) },
+};
+function say(tag, text) {
+  const turn = document.createElement(tag);
+  turn.appendChild(document.createElement(tag === 'user-query' ? 'div' : 'message-content')).textContent = text;
+  document.getElementById('log').append(turn);
+}
+const sent = [];
+document.querySelector('button').addEventListener('click', () => { sent.push(composer.textContent); say('user-query', composer.textContent); composer.textContent = ''; });
+</script>
+<script src="../sites/buddy.js"></script>
+<script src="../sites/team.js"></script>
+<script src="../sites/bridge.js"></script>
+<script src="../sites/gemini-ask.js"></script>
+<script>
+(async () => {
+  const r = {};
+  const [pet, bubble] = roots;
+  const canvas = pet.querySelector('canvas');
+  const frame = bubble.querySelector('div');
+  const tail = bubble.querySelector('.tail');
+  const text = () => bubble.querySelector('section').textContent;
+  const shown = () => frame.getClientRects().length > 0;
+  const prompts = () => [...bubble.querySelectorAll('.menu button')].map((b) => b.textContent);
+  /** Opens the menu again and again until this question is in it. */
+  const openWith = (name) => { for (let i = 0; i < 300; i++) { click(); if (!shown()) throw new Error('the menu did not open'); if (prompts().includes(name)) return; click(); } throw new Error(`never offered: ${name}`); };
+  const button = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
+  const point = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true }));
+  const click = () => { point('pointerdown', 5, 5); point('pointerup', 5, 5); };
+  const drag = (x, y) => { const b = canvas.getBoundingClientRect(); point('pointerdown', b.left, b.top); point('pointermove', x, y); point('pointerup', x, y); };
+  /** [on the screen, not over the octopus, its point is between the two] */
+  const fits = () => {
+    const [b, p] = [frame, tail].map((el) => el.getBoundingClientRect());
+    const o = globalThis.__acbBuddy.at(); // where it is going: it may still be sliding
+    const over = (c, d, by) => c.left < d.right + by && c.right > d.left - by && c.top < d.bottom + by && c.bottom > d.top - by;
+    return [b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, !over(b, o, 0), over(p, b, 0) && over(p, o, 1)].join();
+  };
+  const site = { url: 'https://chatgpt.com/c/1', strong: true, used: Date.parse('2026-12-23T12:00') };
+  const files = ['portfolio-ultimate.zip', 'simple_college_website.zip', 'index.html', 'notes.pdf'].map((name) => ({ name, fits: /zip/.test(name), id: name, chat: 'c' }));
+  const done = (more = {}) => reply({ type: 'done', wanted: true, fileType: 'ZIP', notes: [], failed: [], report: { seconds: 2 }, chats: [{ ...site, title: 'Download Portfolio Zip', excerpt: 'PORTFOLIO', files }], ...more });
+  await wait(500);
+
+  const scene = location.hash.slice(1);
+  // A click shows ready-made questions. They only go into the message box.
+  click();
+  if (scene === 'menu') return;
+  r.menu = [[...bubble.querySelectorAll('.apps button')].map((b) => b.textContent), prompts().length, fits(), bubble.querySelector('input')];
+  if (scene) click(); else {
+  click();
+  r.closed = [shown(), document.documentElement.contains(bubble.host)];
+  // Every click opens or closes it, with other questions each time.
+  const sets = [];
+  for (let i = 0; i < 40; i++) {
+    click();
+    sets.push([shown(), prompts()]);
+    click();
+    if (shown()) sets.push('still open');
+  }
+  r.opened40 = sets.every((s) => s[0] === true && new Set(s[1]).size === 3);
+  r.repeats = sets.filter((s, i) => i && s[1].some((p) => sets[i - 1][1].includes(p))).length;
+  r.kinds = new Set(sets.flatMap((s) => s[1])).size;
+  openWith('Get the files');
+  r.together = !!button('Build something together');
+  const before = prompts().join();
+  button('Claude').click();
+  r.sameAfterApp = prompts().join() === before;
+  r.chosen = [...bubble.querySelectorAll('.apps button')].map((b) => [b.textContent, b.className]);
+  button('Get the files').click();
+  await until(() => composer.textContent);
+  r.prompt = [composer.textContent, shown(), sent.length, requests.length];
+  openWith('Summarize it'); // also after using one
+  button('Summarize').click();
+  r.draft = [composer.textContent, text()];
+  button('Back').click();
+  r.back = [shown(), prompts().includes('Summarize it'), prompts().length];
+  click();
+  composer.textContent = '';
+  openWith('Find a chat about…');
+  button('Find').click();
+  await until(() => composer.textContent);
+  r.find = composer.textContent;
+  composer.textContent = '';
+  await wait(500);
+  }
+
+  // The assistant asks for a search.
+  const ask = async (question, command) => {
+    const before = requests.length;
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(300);
+    say('user-query', question);
+    await wait(500);
+    say('model-response', command);
+    await until(() => requests.length > before);
+  };
+  await ask('get the portfolio zip', '[[chatgpt: portfolio zip]]');
+  if (scene === 'short') return;
+
+  // Put away while it searches: stays away for news, comes back with the results.
+  click();
+  if (scene === 'tucked') return;
+  reply({ type: 'status', text: 'Reading 2 of 4…' });
+  r.tucked = [shown(), globalThis.__acbBuddy.mood];
+  click();
+  r.untucked = [shown(), text()];
+  click();
+  done();
+  r.results = [shown(), /Download Portfolio Zip/.test(text()), globalThis.__acbBuddy.mood];
+  if (scene === 'middle') drag(innerWidth / 2, innerHeight / 2);
+  if (scene === 'left') drag(0, 0);
+  if (['found', 'middle', 'left'].includes(scene)) return;
+
+  // The bubble follows the octopus and never covers it.
+  r.fits = [];
+  for (const [x, y] of [[0, 0], [9999, 0], [innerWidth / 2, innerHeight / 2], [0, 9999], [innerWidth / 2, 60], [9999, innerHeight / 2], [9999, 9999]]) { drag(x, y); r.fits.push(fits()); }
+  bubble.querySelectorAll('details').forEach((d) => { d.open = true; });
+  await wait(500);
+  r.opened = fits();
+  const inFrame = (el) => { const [b, f] = [el, frame].map((x) => x.getBoundingClientRect()); return b.height > 0 && b.top >= f.top && b.bottom <= f.bottom; };
+  r.small = [frame.offsetHeight <= 340, frame.offsetWidth <= 300, bubble.querySelector('section').scrollHeight > bubble.querySelector('section').clientHeight, inFrame(button('Attach')), inFrame(button('Don’t send'))];
+  bubble.querySelectorAll('input:checked').forEach((i) => i.click());
+  button('Send to').click();
+  await until(() => !shown());
+  await until(() => globalThis.__acbBuddy.mood === 'happy');
+  r.sent = [sent.length, /^Results from my ChatGPT chats/.test(sent[0]), shown(), globalThis.__acbBuddy.mood];
+
+  // Code from the text of a chat: the one that fits is ticked, others with the same name are not, and it stays out of the way for other questions.
+  const code = (name, more = {}) => ({ name, text: `/* ${name} */`, size: 9, turn: 1, mine: false, fits: false, ...more });
+  const made = [code('style.css', { fits: true }), code('style.css', { fits: true, old: true, turn: 0 }), code('style.css', { fits: true, other: true, turn: 0 }), code('index.html')];
+  const rows = () => [...bubble.querySelectorAll('label')].filter((l) => /\.(css|html|js|zip)/.test(l.textContent)).map((l) => [l.textContent.trim(), l.querySelector('input').checked, !!l.closest('details')]);
+  const show = (more, list = made) => done({ fileType: '', ...more, chats: [{ ...site, title: 'DMart', excerpt: 'x', files: list }] });
+  await ask('get the css file', '[[chatgpt: dmart css file]]');
+  show({ fileType: 'CSS' });
+  r.css = rows();
+  r.ready = button('Attach')?.textContent;
+  button('Don’t send').click();
+  await ask('make the css', '[[chatgpt: dmart css]]');
+  show({ wanted: false, code: true });
+  r.code = rows().map(([, on]) => on);
+  button('Don’t send').click();
+  await ask('get the files', '[[chatgpt: dmart files]]');
+  show({}, [{ name: 'site.zip', id: 'z', chat: 'c', turn: 0, mine: false }, code('index.html')]);
+  r.realFirst = rows().map(([, on]) => on);
+  button('Don’t send').click();
+  // No file of that kind: the others are shown first. For a ZIP they start ticked, because you probably want to make one.
+  const order = () => [...bubble.querySelector('section').children].map((el) => el.textContent);
+  const parts = [{ name: 'index.html', id: 'h', chat: 'c', turn: 1, mine: false }, code('style.css'), code('style.css', { old: true, turn: 0 }), code('script.js')];
+  for (const [key, fileType] of [['noZip', 'ZIP'], ['noPdf', 'PDF']]) {
+    await ask(`${key} please`, `[[chatgpt: bulletin ${key}]]`);
+    show({ fileType, notes: ['A NOTE'] }, parts);
+    r[key] = [rows().map(([, on, away]) => [on, away]), order()[1], order().indexOf('A NOTE') > order().findIndex((t) => /script\.js/.test(t)), order().findIndex((t) => /^See exactly/.test(t)) > order().indexOf('A NOTE')];
+    button('Don’t send').click();
+  }
+  say('user-query', 'x');
+  await ask('what was my budget in chatgpt', '[[chatgpt: budget]]');
+  show({ wanted: false });
+  r.asked = [requests.at(-1).message, bubble.querySelector('pre').textContent, rows().map(([, on, away]) => [on, away])];
+
+  // Without the octopus it is a box in the corner, also if the bubble was put away.
+  click();
+  changed({ buddy: { newValue: false } }, 'local');
+  const b = frame.getBoundingClientRect();
+  r.off = [shown(), frame.className, Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom), tail.getClientRects().length];
+  changed({ buddy: { newValue: true } }, 'local');
+  click();
+  r.on = [shown(), frame.className, fits()];
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
+</script>

@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
   "name": "AI Chat Bridge",
-  "version": "0.14.4",
+  "version": "0.21.1",
   "description": "Lets ChatGPT, Gemini and Claude search each other's chats. Your chats are never saved to disk.",
   "permissions": ["scripting", "storage"],
   "host_permissions": ["https://gemini.google.com/*", "https://chatgpt.com/*", "https://claude.ai/*",
     "https://*.usercontent.google.com/*", "https://*.googleusercontent.com/*", "https://lh3.google.com/*", "https://images.openai.com/*"],
   "content_scripts": [
-    { "matches": ["https://chatgpt.com/*"], "js": ["sites/bridge.js", "sites/chatgpt.js"] },
-    { "matches": ["https://gemini.google.com/*"], "js": ["sites/bridge.js", "sites/gemini-account.js", "sites/gemini-ask.js"] },
-    { "matches": ["https://claude.ai/*"], "js": ["sites/bridge.js", "sites/claude.js"] }
+    { "matches": ["https://chatgpt.com/*"], "js": ["sites/buddy.js", "sites/team.js", "sites/bridge.js", "sites/chatgpt.js"] },
+    { "matches": ["https://gemini.google.com/*"], "js": ["sites/buddy.js", "sites/team.js", "sites/bridge.js", "sites/gemini-account.js", "sites/gemini-ask.js"] },
+    { "matches": ["https://claude.ai/*"], "js": ["sites/buddy.js", "sites/team.js", "sites/bridge.js", "sites/claude.js"] }
   ],
   "background": { "service_worker": "background.js", "type": "module" },
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
