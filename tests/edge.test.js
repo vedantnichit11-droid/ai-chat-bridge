@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseTasks, parseRequest, fileType, isType, asksForFiles, wantsSeveral } from '../lib/text.js';
+import { parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
 import { takeDates, timeFit } from '../lib/dates.js';
-import { passages } from '../lib/find.js';
+import { passages, shares, pageInText } from '../lib/find.js';
 import '../sites/gemini-files.js';
 
 const DAY = 86400000;
@@ -16,7 +16,7 @@ let calls = [];
 let home;
 globalThis.chrome = {
   storage: { local: { get: async () => ({ accounts: { 1: { name: 'Asha', email: 'asha@example.com' } } }) }, session: { get: async () => ({}), set: async () => {} } },
-  runtime: { onInstalled: on('installed'), onConnect: on('connect'), onMessage: on('message') },
+  runtime: { onInstalled: on('installed'), onConnect: on('connect'), onMessage: { addListener: (f) => { (listeners.messages ??= []).push(f); } } },
   tabs: {
     query: async ({ url }) => { home = url.replace('*', ''); return [{ id: 1, status: 'complete' }]; },
     get: async () => ({ id: 1, status: 'complete', url: home }),
@@ -320,7 +320,7 @@ test('which kind of file you asked for', () => {
     ['google docs setup', '', ''], ['resume doc', '', 'Word'], ['portfolio', 'my portfolio but not the one with the zip', '']]) {
     assert.equal(fileType(query, message), type, query);
   }
-  assert.ok(isType('A.ZIP', 'ZIP') && isType('picture', 'picture') && isType('image (2).png', 'picture'));
+  assert.ok(isType('A.ZIP', 'ZIP') && isType('picture', 'picture') && isType('picture of a cell', 'picture') && isType('image (2).png', 'picture'));
   assert.ok(!isType('zip.html', 'ZIP') && !isType('a.pdf', ''));
 });
 
@@ -430,6 +430,110 @@ test('the latest ZIP about a topic is the newest chat that has a ZIP', async () 
     read: async (n) => ({ ...page(n, ''), turns: [{ role: 'You', text: 'portfolio zip', files: zips[Number(n.slice(6))] }] }) };
   const r = await ask('latest portfolio zip');
   assert.equal(r.chats[0].title, 'Portfolio zip 2');
+});
+
+test('"and zip it" is what you want back, not what to look for', () => {
+  const REAL = 'can you get the latest website from chatgpt and make the ui btter and zip it and give it to me'; // what a user typed
+  for (const [message, result] of [[REAL, 'ZIP'], ['get my notes from gemini and turn them into a pdf', 'PDF'], ['improve the site and give it to me as a zip', 'ZIP'], ['take the budget from claude and make a new excel file', 'spreadsheet'],
+    ['get the html files and zip them', 'ZIP'], ['get my notes from gemini as a pdf', 'PDF'], ['get the notes in the pdf', ''], ['zip everything', 'ZIP'], ['get the portfolio zip from gemini', ''], ['get the zip from gemini, make the ui better and zip it again', ''], ['get the zip from gemini, add info and images', ''],
+    ['get me the zip claude gave me', ''], ['send me the biology pdf from chatgpt', ''], ['', '']]) assert.equal(resultType(message), result, message);
+  assert.deepEqual([fileType('latest college website zip', REAL), asksForFiles('latest college website zip', REAL), asksForFiles('latest website', REAL)], ['', true, true]);
+  assert.equal(asksForFiles('biology notes pdf', 'get my biology notes and turn them into a pdf'), false);
+  assert.equal(fileType('website zip', 'get the zip and zip it again'), 'ZIP');
+});
+
+test('the html file from the latest chat', async () => {
+  const REAL = 'can u import the html file from my latest chatgpt chat'; // what a user typed
+  assert.deepEqual([fileType('latest html file'), fileType('html file latest', REAL), fileType('html css help'), isType('a.HTM', 'HTML')], ['HTML', 'HTML', '', true]);
+  const web = '<!DOCTYPE html>\n<html><body>Hi</body></html>';
+  const reply = (text, ...files) => [{ role: 'You', text: 'a page please' }, { role: 'ChatGPT', text, files }];
+  let turns = { 1: reply('no file'), 2: reply('here', { name: 'site.html' }) };
+  const searched = [];
+  site = { search: async (q) => { searched.push(q); return []; }, recent: async () => [chat(1, 'New', 9), chat(2, 'Older', 8), chat(3, 'Oldest', 7)], read: async (n) => ({ ...page(n, 'x'), ...(turns[Number(n.slice(6))] ? { turns: turns[Number(n.slice(6))] } : {}) }) };
+  for (const q of ['latest html file', 'html file latest', 'latest html', 'latest file']) {
+    const r = await ask(q, { source: 'chatgpt', message: REAL });
+    assert.deepEqual(r.chats.filter((c) => c.files.length).map((c) => [c.title, c.files[0].name]), [['Older', 'site.html']], q);
+  }
+  assert.deepEqual(searched, [], 'opens the newest chats instead of searching for "html file"');
+  // Only written in the answer: it becomes a file.
+  turns = { 1: reply(`Old one:\n\`\`\`html\n<html>old</html>\n\`\`\`\nNew:\n\`\`\`html\n${web}\n\`\`\`\nEnjoy`) };
+  const r = await ask('latest html file', { source: 'chatgpt', message: REAL });
+  assert.deepEqual(r.chats.map((c) => [c.title, c.files[0].name, c.files[0].text, c.files[0].fits]), [['New', 'index.html', web, true]]);
+  assert.equal(pageInText([{ role: 'ChatGPT', text: `[canvas: page]\n${web}` }])[0].text, web);
+  assert.deepEqual(pageInText([{ role: 'You', text: `\`\`\`html\n${web}\n\`\`\`` }, { role: 'ChatGPT', text: '```html\n<b>bit</b>\n```' }]), [], 'not what you pasted, and not a small piece');
+});
+
+test('working on a website needs its files, also if you do not say "file"', async () => {
+  const REAL = 'make the CSS of the portfolio website which chatgpt created'; // what a user typed
+  for (const yes of [REAL, 'can you fix my budget app from gemini', 'get the landing page from claude', 'continue the game we made in chatgpt']) assert.ok(asksForCode(yes), yes);
+  for (const no of ['what did we decide about the website?', 'how does my app work', 'get my biology notes', 'when did I make the website', '']) assert.ok(!asksForCode(no), no);
+  site = { search: async () => [chat(1, 'Portfolio website', 5)], recent: async () => [], read: async (n) => ({ ...page(n, 'portfolio website'), turns: [{ role: 'ChatGPT', text: 'portfolio website', files: [{ name: 'index.html' }] }] }) };
+  const r = await ask('portfolio website', { source: 'chatgpt', message: REAL });
+  assert.deepEqual([r.wanted, r.code, r.chats[0].files[0].name], [false, true, 'index.html']);
+});
+
+test('the real case: three new files, an old ZIP in the same chat, and a chat the search does not know yet', async () => {
+  const f = (name) => ({ name });
+  const said = (text, ...files) => [{ role: 'You', text: 'a simple college website' }, { role: 'ChatGPT', text, files }];
+  const turns = { 1: said('zip', f('simple_college_website.zip')), 2: [...said('zip', f('simple-college-website.zip')), ...said('separate', f('index.html'), f('style.css'), f('script.js'))] };
+  const searched = [];
+  site = { search: async (q) => { searched.push(q); return [chat(1, 'Simple College Website', 50)]; }, recent: async () => [chat(2, 'Build Simple Website', 90), chat(3, 'Pasta', 95)],
+    read: async (n) => ({ ...page(n, ''), turns: turns[Number(n.slice(6))] || assert.fail('not about this') }) };
+  const r = await ask('latest college website zip', { source: 'chatgpt', message: 'can you get the latest website from chatgpt and make the ui btter and zip it and give it to me' });
+  assert.deepEqual([r.fileType, r.wanted, r.chats[0].title], ['', true, 'Build Simple Website']);
+  assert.ok(searched.every((q) => !/zip/.test(q)));
+  assert.deepEqual(r.chats[0].files.map((x) => [x.name, x.turn, x.mine]).sort(), [['index.html', 1, false], ['script.js', 1, false], ['simple-college-website.zip', 0, false], ['style.css', 1, false]]);
+});
+
+test('"latest" looks inside newer chats, within the limits, and keeps what it has if the site wants a break', async () => {
+  const list = [2, 3, 4, 5, 6, 7, 8].map((n) => chat(n, `Website ${n}`, 50 + n));
+  let read = async (n) => page(n, 'college website', { used: undefined });
+  site = { search: async () => [chat(1, 'College website', 50)], recent: async () => list, read: (n) => read(n) };
+  assert.equal((await ask('latest college website')).chats[0].title, 'Website 8');
+  assert.ok(count('read') <= 5 && count('search') + count('recent') <= 4, JSON.stringify(calls.map(([m]) => m)));
+  read = async (n) => (n === id(1) ? page(n, 'college website') : error('rate_limit', 'slow down'));
+  const r = await ask('latest college website');
+  assert.deepEqual([r.type, r.chats[0].title, count('read')], ['done', 'College website', 2]);
+  site.recent = async () => error('broken');
+  assert.equal((await ask('latest college website')).report.route, 'direct', 'a failed extra does not switch to the slow way');
+});
+
+test('a very long text is not cut off without a way to get all of it', async () => {
+  assert.deepEqual([shares([100, 9000, 200], 3000), shares([9000, 9000], 3000), shares([5], 3000)], [[100, 2700, 200], [1500, 1500], [5]]);
+  const essay = (n) => `dragon story ${'word '.repeat(n)}THE END`;
+  const story = (n, more = []) => [{ role: 'You', text: 'write a dragon story' }, { role: 'ChatGPT', text: essay(n) }, ...more];
+  const small = [{ role: 'You', text: 'dragon story idea' }];
+  let long = 2500;
+  site = { search: async () => [chat(1, 'Dragon story', 5), chat(2, 'Dragon story idea', 4), chat(3, 'Dragon story title', 3)],
+    read: async (n) => ({ ...page(n, ''), turns: n === id(1) ? story(long) : small }) };
+  const main = (r) => r.chats.find((c) => c.title === 'Dragon story');
+  let c = main(await ask('dragon story', { source: 'chatgpt' }));
+  assert.ok(c.excerpt.endsWith('THE END') && !c.full, 'a text of 12,500 characters fits, also next to other chats');
+  long = 30000;
+  c = main(await ask('dragon story', { source: 'chatgpt' }));
+  assert.ok(c.excerpt.length <= 16000 && c.cut && c.full.endsWith('THE END') && c.full.length > 150000);
+  // Many short messages: nothing you need is cut, so the file is only offered, unless you ask for the whole chat.
+  site.read = async (n) => ({ ...page(n, ''), turns: n === id(1) ? [...Array.from({ length: 60 }, () => ({ role: 'You', text: 'other '.repeat(80) })), ...story(20)] : small });
+  c = main(await ask('dragon story', { source: 'chatgpt' }));
+  assert.deepEqual([c.cut, c.full.length > 20000], [false, true]);
+  assert.equal(main(await ask('dragon story', { source: 'chatgpt', message: 'get the whole chat about my dragon story' })).cut, true);
+});
+
+test('results wait in memory for the tab that goes back, once', async () => {
+  const kept = {};
+  const old = chrome.storage.session;
+  chrome.storage.session = { set: async (o) => { Object.assign(kept, o); }, get: async (k) => ({ [k]: kept[k] }), remove: async (k) => { delete kept[k]; } };
+  const tell = (msg, tab) => new Promise((resolve) => { if (!listeners.messages.some((f) => f(msg, { tab: { id: tab } }, resolve))) resolve('nobody'); });
+  try {
+    assert.equal(await tell({ type: 'keep', results: { path: '/c/1', text: 'hello', files: [] } }, 5), true);
+    assert.equal(await tell({ type: 'take' }, 6), null, 'not for another tab');
+    assert.equal((await tell({ type: 'take' }, 5)).text, 'hello');
+    assert.equal(await tell({ type: 'take' }, 5), null);
+    await tell({ type: 'keep', results: { path: '/c/1', text: 'late' } }, 5);
+    kept.kept5.at -= 61000;
+    assert.equal(await tell({ type: 'take' }, 5), null, 'too old');
+    assert.deepEqual(kept, {});
+  } finally { chrome.storage.session = old; }
 });
 
 test('when more than one file is meant', () => {

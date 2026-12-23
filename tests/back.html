@@ -1,0 +1,139 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<main><div id="log"></div></main>
+<div data-testid="chat-input" contenteditable="true"></div>
+<button aria-label="Send message">Send</button>
+<pre id="out">PENDING</pre>
+<script>
+// A made-up Claude page where you leave the chat before clicking Send. Used by back.test.js.
+// The address is in the hash, because a file cannot change its path. "Loading again" starts a new copy of bridge.js.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const composer = document.querySelector('[contenteditable]');
+const log = document.getElementById('log');
+const chats = { '/new': [], '/chat/aa': [['user', 'question A'], ['assistant', '[[chatgpt: site]]']], '/chat/bb': [['user', 'question B'], ['assistant', 'other']] };
+let path = '/new';
+let loads = 0;
+let kept = null;
+let box;
+const sent = [];
+const messages = [];
+const fileRequests = [];
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { return (box = attach.call(this, { mode: 'open' })); };
+function show() {
+  log.replaceChildren(...chats[path].map(([role, text]) => {
+    const el = document.createElement('div');
+    el.dataset.testid = role === 'user' ? 'user-message' : 'assistant-message';
+    el.textContent = text;
+    return el;
+  }));
+}
+const visit = (to) => { path = to; show(); };
+const files = [];
+window.chrome = {
+  storage: { local: { get: async () => ({ autoSend: window.auto }), set: async () => {} } },
+  runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} },
+    sendMessage: async (m) => { if (m.type === 'keep') { kept = m.results; return true; } const k = kept; kept = null; return k; },
+    connect({ name }) {
+      let reply;
+      return { onDisconnect: { addListener() {} }, onMessage: { addListener(f) { reply = f; } }, disconnect() {}, postMessage(m) {
+        if (name === 'files') { fileRequests.push(m.files); setTimeout(() => reply({ type: 'end' }), 50); return; }
+        messages.push(m.message);
+        setTimeout(() => reply({ type: 'done', wanted: files.length > 0, notes: [], failed: [], others: [], missing: [], report: {},
+          chats: [{ title: 'Site', url: 'https://chatgpt.com/c/1', strong: true, excerpt: 'THE SITE', files }] }), window.slow || 100);
+      } };
+    } },
+};
+document.querySelector('button').addEventListener('click', () => {
+  sent.push([path, composer.textContent.slice(0, 30)]);
+  chats[path].push(['user', composer.textContent], ['assistant', 'thanks']);
+  composer.textContent = '';
+  show();
+});
+let code;
+async function load() { // what the browser does when a page opens
+  loads++;
+  document.querySelectorAll('html > div').forEach((el) => el.remove());
+  Function('location', 'chrome', code)({ get pathname() { return path; }, assign: (to) => { visit('/new'); setTimeout(() => { visit(to); load(); }, 300); } }, window.chrome);
+}
+const button = (text) => [...box.querySelectorAll('button')].find((b) => b.textContent.startsWith(text));
+async function ask(text, command) {
+  composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await wait(300);
+  chats[path].push(['user', text]); show();
+  await wait(500);
+  chats[path].push(['assistant', command]); show();
+  await wait(2500);
+}
+</script>
+<script src="back-code.js"></script>
+<script>
+(async () => {
+  const r = {};
+  code = window.bridgeCode;
+  visit('/chat/aa');
+  await load();
+  // 1. Leave the chat, then click Send.
+  await ask('A again', '[[chatgpt: site one]]');
+  visit('/chat/bb');
+  await wait(500);
+  button('Send to').click();
+  await wait(6000);
+  r.sent = sent.slice();
+  r.loads = loads;
+  r.nowAt = path;
+  // 2. The same with a file.
+  files.push({ name: 'index.html', from: 'chatgpt', id: 'f' });
+  await ask('and the file', '[[chatgpt: site two]]');
+  visit('/chat/bb');
+  button('Attach').click();
+  await wait(6000);
+  r.files = [path, fileRequests.map((l) => l.map((f) => f.name))];
+  files.length = 0;
+  button('Close')?.click();
+  // 3. A brand new chat that gets its address after the search has started.
+  visit('/new');
+  chats['/chat/cc'] = chats['/new'];
+  await ask('new question', '[[chatgpt: site three]]');
+  path = '/chat/cc';
+  await wait(700);
+  visit('/chat/bb');
+  await wait(300);
+  const before = sent.length;
+  button('Send to').click();
+  await wait(6000);
+  r.fresh = sent.slice(before).map(([p]) => p);
+  // 4. Something typed in the other chat is not lost without asking.
+  await ask('once more', '[[chatgpt: site four]]');
+  visit('/chat/bb');
+  composer.textContent = 'my draft';
+  button('Send to').click();
+  await wait(1500);
+  r.draft = [path, composer.textContent, /typed something here/.test(box.textContent)];
+  composer.textContent = '';
+  button('Close').click();
+  // 5. "Always send": your page does not jump away by itself.
+  visit('/chat/aa');
+  window.auto = true;
+  window.slow = 4000;
+  await ask('slow one', '[[chatgpt: site five]]');
+  visit('/chat/bb');
+  await wait(3500);
+  r.auto = [path, !!button('Go back and send')];
+  // 6. Searching again from the other chat still belongs to the chat that asked.
+  button('Close').click();
+  window.auto = false;
+  window.slow = 100;
+  visit('/chat/aa');
+  await ask('last one', '[[chatgpt: site six]]');
+  visit('/chat/bb');
+  button('Search again').click();
+  await wait(800);
+  const n = sent.length;
+  button('Send to').click();
+  await wait(6000);
+  r.again = [sent.slice(n).map(([p]) => p), messages.at(-1)];
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
+</script>

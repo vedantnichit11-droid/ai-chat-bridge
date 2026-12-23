@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { passages, toExchanges, filesIn } from '../lib/find.js';
+import { webPicture } from '../lib/sources.js';
 import { withAccount, isAccountPath, isSearchPath } from '../lib/account.js';
 
 const HOST = 'https://gemini.google.com';
@@ -235,6 +236,58 @@ test('ChatGPT files: uploads, made pictures and code tool files are found', asyn
     assert.equal((await globalThis.__acbChatGPT.fileOpen(files[0])).type, 'image/png');
     assert.equal(asked.find(([u]) => u.startsWith('https://files.example/'))[1], undefined, 'the login token never leaves chatgpt.com');
     await assert.rejects(globalThis.__acbChatGPT.fileOpen(files[1]), { code: 'file_gone' });
+  } finally { globalThis.fetch = old; }
+});
+
+test('ChatGPT: pictures from the web in an answer', async () => {
+  const old = globalThis.fetch;
+  const at = (id, purpose) => `https://images.openai.com/static/${id}?purpose=${purpose}`;
+  const say = (id, parent, text, metadata) => [id, { parent, message: { id, author: { role: 'assistant' }, metadata, content: { parts: [text] } } }];
+  const shared = '🧬 Cells <AsyncImage query="plant cell: diagram" aspectRatio="5:4"/> end <Cite refs={["turn1search0"]}/>\n`<AsyncImage query="code"/>`';
+  const from = [...shared.slice(0, shared.indexOf('<'))].length; // counted in whole characters, so the emoji is one
+  const fetched = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith('https://')) {
+      fetched.push([String(url), init.credentials]);
+      return String(url).includes('gone') ? { ok: false, status: 404 } : new Response(new Blob(['abc'], { type: 'image/webp' }));
+    }
+    return { ok: true, status: 200, json: async () => (String(url) === '/api/auth/session' ? { accessToken: 't' } : { current_node: 'c', mapping: Object.fromEntries([
+      say('a', null, shared, { genui_components: [{ type: 'cite', safe_urls: [{ url: at('no', 'inline') }] }, { type: 'async_image', start_index: from, end_index: from + '<AsyncImage query="plant cell: diagram" aspectRatio="5:4"/>'.length,
+        safe_urls: [{ url: 'https://site.example/page' }, { url: at('small', 'inline') }, { url: at('big', 'fullsize') }] }] }),
+      say('b', 'a', 'One <AsyncImage query="heart"/> two <AsyncImageGroup queries={["lungs"]}/>', { model_dil_v2: { appData: { opGenui: { componentResults: {
+        x: { state: { images: [{ content_url: at('heart', 'x') }, { content_url: at('heart2', 'x') }] } }, y: { state: { images: [{ content_url: at('l1', 'x') }, { thumbnail_url: at('l2', 'x') }, { content_url: 'https://evil.example/x.png' }] } } } } } } }),
+      say('c', 'b', 'Old \ue200image_group\ue201', { content_references: [{ matched_text: '\ue200image_group\ue201', images: [{ image_result: { title: 'A kidney', content_url: at('gone', 'x') } }] }, { type: 'webpage' }] })]) }) };
+  };
+  try {
+    const { turns } = await globalThis.__acbChatGPT.read('c7');
+    assert.deepEqual(turns.map((t) => t.text), ['🧬 Cells [picture: plant cell diagram] end \n`<AsyncImage query="code"/>`', 'One [picture: heart] two [pictures]', 'Old [pictures: A kidney]']);
+    assert.deepEqual(turns.map((t) => (t.files || []).map((f) => [f.name, f.web])), [[['picture of plant cell diagram', at('big', 'fullsize')]],
+      [['picture of heart', at('heart', 'x')], ['picture', at('l1', 'x')], ['picture', at('l2', 'x')]], [['picture of A kidney', at('gone', 'x')]]]);
+    globalThis.FileReader = class { // Node has none
+      async readAsDataURL(blob) { this.result = `data:;base64,${Buffer.from(await blob.arrayBuffer()).toString('base64')}`; this.onload(); }
+    };
+    const parts = [];
+    assert.equal(await webPicture(turns[0].files[0], async (p) => { parts.push(p); }), 'image/webp');
+    assert.equal(atob(parts.join('')), 'abc');
+    await assert.rejects(webPicture(turns[2].files[0], async () => {}), { code: 'file_failed' });
+    await assert.rejects(webPicture({ web: 'https://evil.example/x.png' }, async () => {}), { code: 'file_failed' });
+    assert.deepEqual(fetched, [[at('big', 'fullsize'), 'omit'], [at('gone', 'x'), 'omit']], 'only from the picture server, and without your login');
+  } finally { globalThis.fetch = old; delete globalThis.FileReader; }
+});
+
+test('ChatGPT: a long text written in canvas is part of the chat', async () => {
+  const old = globalThis.fetch;
+  const tool = (id, parent, recipient, content) => [id, { parent, message: { id, recipient, author: { role: 'assistant' }, metadata: {}, content } }];
+  const code = (value) => ({ content_type: 'code', language: 'json', text: JSON.stringify(value) });
+  globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (String(url) === '/api/auth/session' ? { accessToken: 't' } : { current_node: 'e', mapping: Object.fromEntries([
+    tool('a', null, 'canmore.create_textdoc', code({ name: 'dragon_story', type: 'document', content: 'Once upon a time' })),
+    tool('b', 'a', 'canmore.update_textdoc', code({ updates: [{ pattern: '.*', multiple: false, replacement: 'A better start' }] })),
+    tool('c', 'b', 'canmore.comment_textdoc', code({ comments: [] })),
+    tool('d', 'c', 'canmore.create_textdoc', { content_type: 'code', text: '{"name": "broken' }),
+    tool('e', 'd', 'web', code({ content: 'a search' }))]) }) });
+  try {
+    const { turns } = await globalThis.__acbChatGPT.read('c8');
+    assert.deepEqual(turns.map((t) => t.text), ['[canvas: dragon_story]\nOnce upon a time', '[changed in canvas]\nA better start']);
   } finally { globalThis.fetch = old; }
 });
 

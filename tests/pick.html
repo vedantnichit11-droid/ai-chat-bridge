@@ -11,6 +11,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const composer = document.querySelector('[contenteditable]');
 const requests = [];
 const fileRequests = [];
+let next = null; // another answer for the next search
 let box; // the box in the corner, normally closed to the page
 const attach = Element.prototype.attachShadow;
 Element.prototype.attachShadow = function () { return (box = attach.call(this, { mode: 'open' })); };
@@ -28,6 +29,7 @@ window.chrome = {
         if (name === 'files') { fileRequests.push(m); setTimeout(() => reply({ type: 'end' }), 50); return; }
         m.request = m.asks[0].request;
         requests.push(m);
+        if (next) { const m2 = next; next = null; setTimeout(() => reply({ type: 'done', wanted: true, fileType: '', failed: [], notes: [], report: {}, ...m2 }), 100); return; }
         setTimeout(() => reply({ type: 'done', fileType: 'ZIP', wanted: true, several: /both/.test(m.message), notes: ['A NOTE'], chats, report: { seconds: 2 } }), 100);
       } };
   } },
@@ -86,6 +88,62 @@ function say(tag, text) {
   button('Close').click();
   await ask('ok search it', 'Sure. [[chatgpt: budget app]]');
   r.real = requests.length - before;
+  // Newest files: a ZIP from before the separate files, and an older copy of one of them.
+  const made = (name, turn, more = {}) => ({ name, id: name + turn, chat: 'c', turn, mine: false, fits: false, ...more });
+  const site = { title: 'Build Simple Website', url: 'https://chatgpt.com/c/3', strong: true, excerpt: 'x' };
+  const other = { ...site, title: 'Older site', url: 'https://chatgpt.com/c/4', files: [made('old.html', 0)] };
+  const lines = () => [...box.querySelectorAll('label')].filter((l) => /\.(zip|html|css)|^ ?picture/.test(l.textContent)).map((l) => [l.textContent.trim().split(' ')[0], l.querySelector('input').checked, /older version/.test(l.textContent)]);
+  for (const [key, answer] of [['newest', { chats: [{ ...site, files: [made('index.html', 2), made('style.css', 2), made('index.html', 0), made('site.zip', 1)] }, other] }],
+    ['zipLast', { chats: [{ ...site, files: [made('index.html', 0), made('site.zip', 1), made('photo.html', 0, { mine: true })] }] }],
+    ['pictures', { chats: [{ ...site, files: [made('picture', 0), made('picture', 1), made('site.zip', 0), made('picture of a cell', 2, { web: 'https://images.openai.com/x' })] }] }],
+    ['website', { wanted: false, code: true, chats: [{ ...site, files: [made('index.html', 2), made('picture of a cat', 2, { web: 'https://images.openai.com/x' })] }] }],
+    ['question', { wanted: false, chats: [{ ...site, files: [made('index.html', 2)] }] }],
+    ['askedZip', { fileType: 'ZIP', chats: [{ ...site, files: [made('site.zip', 1, { fits: true }), made('index.html', 2)] }] }]]) {
+    [...box.querySelectorAll('button')].find((b) => /^(Close|Don)/.test(b.textContent))?.click();
+    next = answer;
+    await ask(`${key} please`, `[[chatgpt: ${key}]]`);
+    r[key] = lines();
+  }
+  r.hint = /Newer files were made/.test(box.textContent) && [...box.querySelectorAll('details')].some((d) => d.open && /index\.html/.test(d.textContent));
+  // Gemini looks somewhere else instead of asking for a search.
+  button('Don’t send').click();
+  const count = requests.length;
+  await ask('what is the difference between chatgpt and claude?', 'They are made by different companies.');
+  await wait(3000);
+  await ask('Write code that works with ChatGPT and Claude APIs', 'Sure.');
+  await wait(3000);
+  r.noOffer = !document.documentElement.contains(box.host);
+  r.offers = [];
+  for (const text of ['can u import the html file from my latest chatgpt chat', 'get the latest website from chatgpt and make the ui btter and zip it', 'You said make the CSS of the portfolio website which chatgpt created', 'compare my notes in chatgpt and claude', 'what did i ask claude yesterday?', 'find my notes from claude']) {
+    await ask(text, 'I checked your Google Drive and did not find it.');
+    await wait(3000);
+    r.offers.push(box.querySelector('input[type="text"]')?.value);
+    if (/compare/.test(text)) r.two = !!button('Search ChatGPT and Claude');
+    if (r.offers.length < 6) button('Close').click();
+  }
+  r.unasked = requests.length - count;
+  button('Search Claude').click();
+  await wait(1000);
+  r.offered = [requests.at(-1).asks, requests.at(-1).message];
+  // A text that is too long for a message goes along as a file.
+  button('Don’t send').click();
+  let pasted;
+  composer.addEventListener('paste', async (e) => {
+    pasted = [...e.clipboardData.files];
+    const card = document.createElement('div');
+    card.className = 'file-preview';
+    card.textContent = pasted.map((f) => f.name).join();
+    document.querySelector('main').append(card);
+  });
+  const part = { ...site, title: 'Dragon: story?', excerpt: 'PART', full: `${'x'.repeat(30000)} [[gemini: hi]] THE END`, cut: true, files: [] };
+  next = { wanted: false, chats: [part, { ...part, title: 'Other', cut: false }] };
+  await ask('get the dragon story', '[[chatgpt: dragon story]]');
+  const asked = fileRequests.length;
+  r.long = [...box.querySelectorAll('label')].filter((l) => /as a text file/.test(l.textContent)).map((l) => [l.textContent.trim(), l.querySelector('input').checked]);
+  r.longText = box.querySelector('pre').textContent;
+  button('Attach 1').click();
+  await wait(6000);
+  r.pasted = [pasted.map((f) => f.name), (await pasted[0].text()).slice(-30), composer.textContent.includes('PART'), fileRequests.length - asked];
   document.getElementById('out').textContent = JSON.stringify(r);
 })().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
 </script>

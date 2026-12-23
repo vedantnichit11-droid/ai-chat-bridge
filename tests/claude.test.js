@@ -118,6 +118,16 @@ test('artifacts: the latest version, and never a wrong one', async () => {
   assert.match(kept.turns[1].text, /\[file: a\.md\]\na$/, 'a step that failed changed nothing');
 });
 
+test('files in the folder of the chat, and in records with an unknown shape', async () => {
+  const chat = chatOf({ content: [text('zip it')], files: [{ file_uuid: 'u9', file_name: 'mine.zip', file_kind: 'blob' }] },
+    { content: [use('bash_tool', {}), use('mcp__secret__thing', {}), { type: 'tool_result', result: { list: [{ file_uuid: 'n1', file_name: 'new.zip' }] } }, text('ok')] });
+  const r = await read(chat);
+  assert.deepEqual(r.turns.map((t) => t.files.map((f) => f.name)), [['mine.zip'], ['new.zip']]);
+  assert.deepEqual([r.folder, r.steps], [true, 'bash_tool']);
+  replies = (p) => (p.includes('/wiggle/list-files') ? { files_metadata: [{ path: '/o/a.zip', size: 5 }, { path: '/o/b.zip' }] } : undefined);
+  assert.deepEqual((await api.folder('c', ['/o/b.zip'])).map((f) => [f.name, f.path, f.size, f.from]), [['a.zip', '/o/a.zip', 5, 'claude']]);
+});
+
 // ---- Whole searches ----
 const listeners = {};
 const on = (name) => ({ addListener: (f) => { listeners[name] = f; } });
@@ -166,6 +176,23 @@ test('two assistants at once: both results, and one that fails does not hide the
   const one = await ask([{ source: 'claude', request: 'budget app' }, { source: 'gemini', request: 'budget app' }]);
   assert.deepEqual([one.chats.map((c) => c.site), one.failed], [['Gemini'], [{ what: 'my Claude chats', why: 'You are not logged in to Claude in this browser.' }]]);
   assert.equal((await ask([{ source: 'claude', request: 'budget app' }])).code, 'login');
+});
+
+test('the real case: a ZIP in a chat that search does not find', async () => {
+  const searched = [];
+  const list = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, title: `Chat ${i}`, url: `https://claude.ai/chat/c${i}`, used: 1000 - i, ...(i === 25 ? { outputs: true } : {}) }));
+  const zip = [{ name: 'fixed.zip', chat: 'c25' }];
+  let folder = [];
+  sites = { __acbClaude: { search: async (q) => { searched.push(q); return []; }, recent: async () => list, folder: async () => folder,
+    read: async (id) => ({ url: `https://claude.ai/chat/${id}`, turns: [{ role: 'You', text: 'please fix my website', files: id === 'c25' ? zip : [] }], folder: id === 'c25', steps: 'bash_tool' }) } };
+  const r = await ask([{ source: 'claude', request: 'website zip' }], 'get the zip claude gave me');
+  assert.deepEqual([r.chats[0].title, r.chats[0].files[0].name], ['Chat 25', 'fixed.zip']);
+  assert.deepEqual(searched, ['website'], 'the word "zip" is not searched for');
+  assert.match(r.report.files[0], /^Claude: 1 files \[zip\] \(1 messages, bash_tool\)$/);
+  folder = [{ name: 'hidden.zip', path: '/o/hidden.zip', chat: 'c25' }];
+  zip.length = 0;
+  const hidden = await ask([{ source: 'claude', request: 'latest zip' }]);
+  assert.equal(hidden.chats[0].files[0].name, 'hidden.zip');
 });
 
 test('earliest Claude chat is by start date', async () => {

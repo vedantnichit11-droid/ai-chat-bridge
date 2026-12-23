@@ -1,13 +1,15 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, wantsSeveral, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
-import { findChats, passages } from './lib/find.js';
+import { findChats, passages, isCut, shares } from './lib/find.js';
 import { BridgeError, closeTabs } from './lib/tabs.js';
-import { geminiSource, chatgptSource, claudeSource, geminiFile } from './lib/sources.js';
+import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture } from './lib/sources.js';
 
 const NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
 const direct = { chatgpt: chatgptSource, claude: claudeSource };
 const MAX_SHOWN = 3;
-const TOTAL = 8000; // most characters of old chats handed over at once
+const TOTAL = 16000; // most characters of old chats put in one message. What does not fit can be attached as a file
+const MAX_FULL = 2000000; // most characters of one chat in such a file
+const WHOLE = /\b(whole|entire|complete|full)\s+(\w+\s+)?(text|chat|conversation|thing|essay|story|document|doc|article|script|code|answer|reply|message|notes?)\b|\ball of it\b|\bword for word\b/i;
 const MAX_ACCOUNTS = 6;
 const MAX_FILES = 10; // the most Gemini accepts in one message
 
@@ -15,6 +17,23 @@ const MAX_FILES = 10; // the most Gemini accepts in one message
 chrome.runtime.onMessage.addListener((msg, _, respond) => {
   if (msg.type !== 'sleep') return false;
   setTimeout(() => respond(true), Math.min(msg.ms, 5000));
+  return true;
+});
+
+// You went to another chat before sending. While the page goes back, the results wait here for that tab.
+// This is memory only: it is never written to disk, and is thrown away after a minute or once it is used.
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (msg.type !== 'keep' && msg.type !== 'take') return false;
+  const key = `kept${sender.tab.id}`;
+  (async () => {
+    if (msg.type === 'keep') {
+      await chrome.storage.session.set({ [key]: { ...msg.results, at: Date.now() } });
+      return true;
+    }
+    const { [key]: kept } = await chrome.storage.session.get(key);
+    if (kept) await chrome.storage.session.remove(key);
+    return kept && Date.now() - kept.at < 60000 ? kept : null;
+  })().then(respond, () => respond(null));
   return true;
 });
 
@@ -53,7 +72,7 @@ function sendFiles(port) {
           if (job.cancelled) resolve(); // nobody is left to answer
           else send({ type: 'part', i, data });
         });
-        const type = file.from === 'gemini' ? await geminiFile(job, file, onPart) : await (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
+        const type = file.web ? await webPicture(file, onPart) : file.from === 'gemini' ? await geminiFile(job, file, onPart) : await (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
         send({ type: 'file', i, mime: type });
       } catch (e) {
         send({ type: 'failed', i, text: e.message, code: e.code || 'unexpected' });
@@ -79,17 +98,19 @@ chrome.runtime.onConnect.addListener((port) => {
     const words = asks.map((a) => a.request).join(' | ');
     const wanted = asksForFiles(words, message); // you asked about a file
     const type = wanted ? fileType(words, message) : '';
+    const code = !wanted && asksForCode(message); // then files with code are ticked, if there are any
     const files = type || wanted;
     const searches = []; // counts only, never search words
     const report = () => ({ source: asks.map((a) => a.source).join('+'), account: asks.some((a) => a.source === 'gemini') ? account : undefined, seconds: Math.round((Date.now() - started) / 1000), searches, route: job.route, page: job.page, files: job.files, type: type || undefined, layout: job.layout?.slice(0, 12) });
     /** Everything asked of one assistant. */
     async function searchIn({ source, request }) {
-      const parsed = parseTasks(request);
-      const tasks = parsed.map((t) => ({ ...t, type }));
+      // "Get my website and zip it": the ZIP does not exist yet, so do not look for one.
+      const parsed = parseTasks(request.split(/\s*[|\n]\s*/).map((r) => withoutType(r, resultType(message)) || r).join(' | '));
+      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type }));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
-      const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length) };
+      const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
       const result = direct[source]
-        ? await findAll(tasks, options, (task, opts) => findChats(task, direct[source](job), opts), type)
+        ? await findAll(tasks, options, (task, opts) => findChats(task, direct[source](job, files || code), opts), type)
         : await oneAtATime(job, options.status, () => findAll(tasks, options, async (task, opts) => {
           if (job.usePages) await closeTabs(job); // each search opens its own page
           return searchGemini(task, account, job, opts, files);
@@ -114,7 +135,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       if (!results.length) throw firstError;
       send({ type: 'done', ...(several ? together(results) : results[0]), failed: [...failed, ...results.flatMap((r) => r.failed)], tasks: undefined,
-        wanted, several: wantsSeveral(words, message, type), fileType: type, report: report() });
+        wanted, code, several: wantsSeveral(words, message, type), fileType: type, report: report() });
     } catch (e) {
       const code = e.code || 'unexpected';
       send({ type: 'error', code, text: e.message, report: { ...report(), code } });
@@ -213,14 +234,22 @@ async function findAll(tasks, options, find, type) {
   }
 
   more = more.filter((c, i) => !isShown(shown, c) && more.findIndex((m) => idOf(m.url) === idOf(c.url)) === i).slice(0, 5);
-  const size = Math.floor((options.total || TOTAL) / Math.max(1, shown.length));
+  const texts = shown.map((c) => c.exchanges.join('\n\n'));
+  const sizes = shares(texts.map((t) => t.length), options.total || TOTAL);
   return {
-    chats: shown.map((c) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: c.gone || [], excerpt: passages(c.exchanges, c.words, size, c.fromStart) })),
+    chats: shown.map((c, i) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: c.gone || [], ...textOf(c, texts[i], sizes[i], options.whole) })),
     missing,
     failed,
     notes: [...notes],
     others: more,
   };
+}
+
+/** The text of a chat for the message. If it does not all fit, also `full` for a file. cut: that file is probably needed. */
+function textOf(c, all, size, whole) {
+  const excerpt = passages(c.exchanges, c.words, size, c.fromStart);
+  if (all.length <= size) return { excerpt };
+  return { excerpt, full: all.slice(0, MAX_FULL), cut: whole || isCut(c.exchanges, c.words, excerpt, c.fromStart), older: c.older || all.length > MAX_FULL };
 }
 
 const TIME = {
@@ -246,7 +275,8 @@ function choose(chats, parsed, max) {
     }
     strong.sort((a, b) => hasType(b) - hasType(a)); // the chat with the ZIP first
     best = strong.length ? strong : sorted;
-    if (parsed.type) best = [...new Set([...best, ...sorted.filter(hasType)])]; // other ZIPs, in case the best match is not the one you meant
+    // The best match, then every other chat with a ZIP, in case that is the one you meant. Only then chats without one.
+    if (parsed.type) best = [...new Set([...strong.slice(0, 1), ...strong.filter(hasType), ...sorted.filter(hasType), ...best])];
   }
   const fromStart = parsed.mode === 'oldest';
   return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart }));

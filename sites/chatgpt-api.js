@@ -61,24 +61,86 @@
         files.set(path, { chat, message: message.id, path, name: path.split('/').pop() });
       }
     }
-    return [...files.values()];
+    return [...files.values(), ...webPictures(message).map((p) => ({ chat, ...p }))];
   }
+
+  // Pictures from the web in an answer. The text only has <AsyncImage query="red panda"/>, the addresses are next to it.
+  const PICTURE_TAG = /<AsyncImage(?:Group)?\b[^<>]*>/gi;
+  const PICTURE_HOST = /^https:\/\/images\.openai\.com\//; // ChatGPT's own copies. The websites themselves are never contacted
+  const subject = (tag = '') => {
+    const [, a, b] = tag.match(/\b(?:query|alt|caption)=(?:"([^"]*)"|'([^']*)')/i) || [];
+    return (a || b || '').replace(/[\\/:*?"<>|.[\]\s]+/g, ' ').trim().slice(0, 60).trim();
+  };
+  const pictureOf = (image) => image?.image_result ?? image ?? {};
+  const addressOf = (image) => [image?.content_url, image?.thumbnail_url].find((u) => PICTURE_HOST.test(u || ''));
+
+  function webPictures({ content, metadata = {} }) {
+    const found = new Map(); // address -> what it shows
+    const text = (Array.isArray(content?.parts) ? content.parts : []).filter((p) => typeof p === 'string').join('\n');
+    const add = (urls, tag, label = subject(tag)) => {
+      const list = [...new Set(urls)];
+      // A single picture comes in several sizes, a group is several pictures.
+      (/^<AsyncImageGroup/i.test(tag) ? list : list.slice(0, 1)).forEach((u) => { if (!found.has(u)) found.set(u, label); });
+    };
+    const parts = (Array.isArray(metadata.genui_components) ? metadata.genui_components : []).filter((c) => /^async_?image/i.test(c?.type || ''));
+    for (const c of parts) {
+      const urls = (Array.isArray(c.safe_urls) ? c.safe_urls : []).map((u) => u?.url ?? u).filter((u) => typeof u === 'string' && PICTURE_HOST.test(u));
+      const sizes = ['fullsize', 'inline'].map((s) => urls.filter((u) => u.includes(`purpose=${s}`))).find((l) => l.length) || urls;
+      const tag = [text.slice(c.start_index, c.end_index), [...text].slice(c.start_index, c.end_index).join('')].find((t) => /^<AsyncImage/i.test(t));
+      add(sizes, tag || (/group/i.test(c.type) ? '<AsyncImageGroup' : ''));
+    }
+    if (!parts.length) { // your own chats: one result for each tag, in the same order
+      const results = Object.values(metadata.model_dil_v2?.appData?.opGenui?.componentResults || {}).filter((r) => Array.isArray(r?.state?.images));
+      const tags = text.match(PICTURE_TAG) || [];
+      results.forEach((r, i) => add(r.state.images.map(addressOf).filter(Boolean), tags.length === results.length ? tags[i] : ''));
+    }
+    for (const ref of Array.isArray(metadata.content_references) ? metadata.content_references : []) { // older answers
+      for (const image of Array.isArray(ref?.images) ? ref.images.map(pictureOf) : []) {
+        const url = addressOf(image);
+        if (url) add([url], '', subject(`alt='${String(image.title || '').replace(/'/g, '’')}'`));
+      }
+    }
+    return [...found].slice(0, 8).map(([web, label]) => ({ web, name: label ? `picture of ${label}` : 'picture' }));
+  }
+
+  /** Older answers have a code in the text where the pictures were. */
+  const nameOldPictures = (text, refs) => (Array.isArray(refs) ? refs : []).reduce((t, ref) => {
+    if (!ref?.matched_text || !Array.isArray(ref.images)) return t;
+    const titles = ref.images.map((i) => pictureOf(i).title).filter(Boolean).slice(0, 8);
+    return t.replaceAll(ref.matched_text, () => (titles.length ? `[pictures: ${titles.join('; ')}]` : '[pictures]'));
+  }, text);
 
   /** ChatGPT lays out some answers with its own tags, such as <row> and <icon/>. Code is left as it is. */
   const untag = (text) => text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part
-    : part.replace(/<\/?(?:row|col|box|icon|text)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
+    : part.replace(PICTURE_TAG, (tag) => (subject(tag) ? `[picture: ${subject(tag)}]` : '[pictures]'))
+      .replace(/<\/?(?:row|col|box|icon|text|Cite|badge|divider|grid|grid-item|flow|flow-item|card|carousel)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
+
+  /** A long text ChatGPT wrote in canvas, or its changes to one. It is sent to a tool as JSON, not as a normal reply. */
+  function canvasText({ recipient, content }) {
+    if (!/^canmore\.(create|update)_textdoc$/.test(recipient)) return '';
+    try {
+      const { name, content: text, updates } = JSON.parse(content.text ?? content.parts.join(''));
+      if (typeof text === 'string') return `[canvas: ${name || 'document'}]\n${text}`;
+      const changes = (Array.isArray(updates) ? updates : []).map((u) => u.replacement).filter((r) => typeof r === 'string' && r.trim());
+      return changes.length ? `[changed in canvas]\n${changes.join('\n')}` : '';
+    } catch { return ''; }
+  }
 
   function toTurn(message, chat) {
     const role = message?.author?.role;
     if (!role || message.metadata?.is_visually_hidden_from_conversation) return null;
     const files = filesOf(message, chat);
-    const names = files.map((f) => `[file: ${f.name}]`).join('\n');
+    const names = files.filter((f) => !f.web).map((f) => `[file: ${f.name}]`).join('\n');
     // Pictures ChatGPT made are in a tool message.
     if (role === 'tool' && files.length) return { role: 'ChatGPT', text: names, files };
     if (role !== 'user' && role !== 'assistant') return null;
-    if (message.recipient && message.recipient !== 'all') return null; // messages to tools
+    if (message.recipient && message.recipient !== 'all') { // messages to tools. Only a text written in canvas is part of the chat
+      const written = canvasText(message);
+      return written ? { role: 'ChatGPT', text: written } : null;
+    }
     const { parts, text } = message.content || {};
-    const body = untag((Array.isArray(parts) ? parts.filter((p) => typeof p === 'string').join('\n') : text || '').trim());
+    const said = (Array.isArray(parts) ? parts.filter((p) => typeof p === 'string').join('\n') : text || '').trim();
+    const body = untag(nameOldPictures(said, message.metadata?.content_references));
     const all = [body, names].filter(Boolean).join('\n');
     return all ? { role: role === 'user' ? 'You' : 'ChatGPT', text: all, ...(files.length ? { files } : {}) } : null;
   }

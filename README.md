@@ -49,6 +49,9 @@ For files, tick the ones you want, click **Attach and fill in**, wait for the up
 | Nothing happens | Refresh the page and ask again |
 | The AI says it can't see your other chats | Click the extension's icon, then **Setup guide and help**, and redo the step for that app. Then start a new chat. |
 | It found the wrong chat | Click **Not the right chat?** in the box and type words that are really in that chat, or part of the file name |
+| The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", a box offers to search it. |
+| Pictures or files are missing | Tick them in the box before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. |
+| A long text is cut off | A message has room for about 16,000 characters. If the box says **Too long for one message**, tick that chat to attach all of its text as a file. |
 | It missed your earliest Gemini chat | Gemini only says when a chat was last used, and lists about 1,000 chats at most. Search for a word from that chat instead. |
 | It finds nothing in Claude | If you have more than one Claude workspace, open the right one in Claude first. It searches the one you used last. |
 | It searched the wrong Google account | Click **Search all my accounts** in the box, or click the extension's icon and pick another one |

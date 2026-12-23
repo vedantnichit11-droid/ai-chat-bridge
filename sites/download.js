@@ -1,17 +1,18 @@
-// Downloads one of your own Gemini files and hands it over in parts. It is held in memory only.
+// Downloads one of your own Gemini files, or a picture from a ChatGPT answer, and hands it over in parts. It is held in memory only.
 // Used by the extension itself, and inside a Gemini tab as a backup if Google wants the page's login.
 globalThis.__acbDownload ??= (() => {
   const MAX_FILE = 100 * 1024 * 1024;
   const PART = 3 * 1024 * 1024;
   const HOST = /(^|\.)(usercontent\.google|googleusercontent)\.com$|^lh3\.google\.com$/; // where Google keeps uploaded files
+  const WEB = /^images\.openai\.com$/; // where ChatGPT keeps its copies of pictures from the web
   const held = new Map();
   const fail = (code, message) => Object.assign(new Error(message), { code });
 
-  async function get(address, picture) {
+  async function get(address, picture, host = HOST) {
     let url = new URL(address);
     for (let hop = 0; hop < 5; hop++) {
-      if (url.protocol !== 'https:' || !HOST.test(url.hostname)) throw new Error('unexpected address');
-      const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(50000) });
+      if (url.protocol !== 'https:' || !host.test(url.hostname)) throw new Error('unexpected address');
+      const res = await fetch(url, { credentials: host === WEB ? 'omit' : 'include', signal: AbortSignal.timeout(50000) });
       if (!res.ok) throw new Error(`error ${res.status}`);
       if (Number(res.headers.get('content-length')) > MAX_FILE) throw fail('file_big', 'This file is over 100 MB.');
       const blob = await res.blob();
@@ -26,7 +27,20 @@ globalThis.__acbDownload ??= (() => {
     throw new Error('too many steps');
   }
 
+  function hold(blob) {
+    const key = crypto.randomUUID();
+    held.set(key, blob);
+    return { key, parts: Math.ceil(blob.size / PART), type: blob.type.split(';')[0] };
+  }
+
   return {
+    async pictureOpen(address) {
+      try {
+        return hold(await get(address, true, WEB));
+      } catch (e) {
+        throw e.code ? e : fail('file_failed', `The picture could not be downloaded (${e.message}). It may have expired.`);
+      }
+    },
     async fileOpen({ url, name, account = 0, picture = false }) {
       const tries = [];
       if (picture) tries.push(`${url.replace(/=[swh]\d+[^/?]*(?=$|\?)/, '')}=s0`); // full size
@@ -38,9 +52,7 @@ globalThis.__acbDownload ??= (() => {
           const blob = await get(t, picture);
           // A web page instead of the file means Google wants a login.
           if (blob.type.startsWith('text/html') && !/\.html?$/i.test(name)) throw new Error('login page');
-          const key = crypto.randomUUID();
-          held.set(key, blob);
-          return { key, parts: Math.ceil(blob.size / PART), type: blob.type.split(';')[0] };
+          return hold(blob);
         } catch (e) {
           if (e.code) throw e;
           why.push(e.message);

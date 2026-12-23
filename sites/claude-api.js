@@ -41,7 +41,7 @@
 
   const toMs = (time) => Date.parse(time) || undefined;
   const toChat = (c, snippet = '') => (c?.uuid && !c.is_temporary ? { id: c.uuid, title: c.name || '', snippet: snippet.slice(0, 2000),
-    url: `https://claude.ai/chat/${c.uuid}`, made: toMs(c.created_at), used: toMs(c.updated_at) } : null);
+    url: `https://claude.ai/chat/${c.uuid}`, made: toMs(c.created_at), used: toMs(c.updated_at), ...(c.has_assistant_outputs ? { outputs: true } : {}) } : null);
 
   async function newestSearch(query) {
     const { data } = await getJson(`${await base()}/conversation/search/v2`, { method: 'POST', body: JSON.stringify({ n: 25, query, target_snippet_size: 100 }) });
@@ -140,6 +140,14 @@
   const PLAIN = /\.(txt|md|csv|tsv|json|xml|html?|css|jsx?|tsx?|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|ya?ml|log|ini|toml)$/i;
   const attachmentName = (a) => (PLAIN.test(a.file_name) ? a.file_name : `${a.file_name}.txt`); // Claude only kept the text
 
+  /** Records of files in what a tool gave back, wherever they are: { file_path, name } or { file_uuid, path }. */
+  function handedOver(value, depth = 0) {
+    if (!value || typeof value !== 'object' || depth > 8) return [];
+    const own = typeof value.file_path === 'string' && value.file_path.startsWith('/') && value.type === 'local_resource';
+    if (own || typeof value.file_uuid === 'string') return [value];
+    return Object.values(value).flatMap((v) => handedOver(v, depth + 1));
+  }
+
   /** Every file in the chat, once, at the message that showed it last: ones you uploaded, and ones Claude handed over. */
   function filesOf(messages, made, chat) {
     const files = new Map();
@@ -161,9 +169,10 @@
           const path = Object.values(b.input || {}).find((v) => typeof v === 'string' && (made.has(v) || /^\/\S+\.\w{1,6}$/.test(v)));
           if (path) addPath(path, at);
         }
-        if (b.type !== 'tool_result') continue;
-        for (const c of Array.isArray(b.content) ? b.content : []) if (c?.type === 'local_resource' && c.file_path) addPath(c.file_path, at);
-        for (const d of b.file_deliveries || []) if (d?.file_uuid) add(d.path || d.file_uuid, at, { id: d.file_uuid, name: baseName(d.path || 'file') });
+        if (b.type === 'tool_result') handedOver(b).forEach((d) => {
+          if (d.file_uuid) add(d.path || d.file_path || d.file_uuid, at, { id: d.file_uuid, name: d.file_name || baseName(d.path || d.file_path || d.name || 'file') });
+          else addPath(d.file_path, at);
+        });
       }
     });
     for (const [key, { name, at, text }] of made) if (key.startsWith('artifact:')) add(key, at, { made: key, name, size: text.length });
@@ -259,7 +268,17 @@
     list: (from) => page(50, from || 0),
     async read(id) {
       const chat = await load(id);
-      return { url: `https://claude.ai/chat/${id}`, turns: toTurns(chat, id), made: toMs(chat.created_at), used: toMs(chat.updated_at) };
+      const tools = [...new Set(branch(chat).flatMap(blocksOf).filter((b) => b.type === 'tool_use').map((b) => b.name))];
+      return { url: `https://claude.ai/chat/${id}`, turns: toTurns(chat, id), made: toMs(chat.created_at), used: toMs(chat.updated_at),
+        folder: tools.length > 0, // it may have a folder with files
+        // For the diagnostic report. Only names of Claude's own tools, because others can say which services you use.
+        steps: tools.filter((t) => /^(bash_tool|bash|create_file|write|present_files|senduserfile|artifacts?|str_replace|edit|view|read)$/i.test(t)).join(' ') };
+    },
+    /** Files in the chat's own folder that are not in `known` (a list of paths). Newer chats have no such folder, which gives an error. */
+    async folder(id, known) {
+      const { files_metadata: list } = await getJson(`${await base()}/conversations/${encodeURIComponent(id)}/wiggle/list-files?prefix=`);
+      return (Array.isArray(list) ? list : []).filter((f) => typeof f?.path === 'string' && !known.includes(f.path)).slice(0, 50)
+        .map((f) => ({ from: 'claude', chat: id, path: f.path, name: f.custom_metadata?.filename || baseName(f.path), size: f.size }));
     },
 
     async fileOpen(file) {
