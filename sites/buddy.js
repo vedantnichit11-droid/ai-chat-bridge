@@ -1,4 +1,4 @@
-// The buddy: a small octopus on the page that shows what the extension is doing. bridge.js tells it with feel('search'),
+// The buddy: Mr Octi, a small octopus on the page that shows what the extension is doing. bridge.js tells it with feel('search'),
 // and puts its messages in a speech bubble next to it.
 // While it works with ChatGPT, Gemini or Claude it grows an extra arm for each of them, in their color: feel('search', ['gemini']).
 // It is drawn here pixel by pixel, so there are no picture files. You can drag it, and switch it off in the popup.
@@ -176,8 +176,8 @@ globalThis.__acbBuddy ??= (() => {
   canvas.height = H * SHARP;
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'button');
-  canvas.setAttribute('aria-label', 'AI Chat Bridge: ready-made questions');
-  canvas.title = 'Click me for ready-made questions. Drag me anywhere. To hide me, open AI Chat Bridge and look in Options.';
+  canvas.setAttribute('aria-label', 'Mr Octi: ready-made questions and help');
+  canvas.title = 'I’m Mr Octi. Click me for questions and help. Drag me anywhere. To hide me, open AI Chat Bridge and look in Options.';
   Object.assign(canvas.style, { position: 'fixed', zIndex: 99998, width: `${W * SIZE}px`, height: `${H * SIZE}px`,
     cursor: 'grab', touchAction: 'none', userSelect: 'none' });
   host.attachShadow({ mode: 'closed' }).append(canvas);

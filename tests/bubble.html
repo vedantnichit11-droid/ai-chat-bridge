@@ -177,7 +177,30 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   say('user-query', 'x');
   await ask('what was my budget in chatgpt', '[[chatgpt: budget]]');
   show({ wanted: false });
+  r.title = text();
   r.asked = [requests.at(-1).message, bubble.querySelector('pre').textContent, rows().map(([, on, away]) => [on, away])];
+
+  button('Don’t send').click();
+  // Pictures you did not ask for stay out of sight, and a weak match is not called found.
+  await ask('what does vedant like', '[[chatgpt: vedant likes]]');
+  done({ wanted: false, fileType: '', chats: [{ ...site, strong: false, title: 'Poster', excerpt: 'x', files: [{ name: 'picture of a dog', picture: true, id: 'p', chat: 'c', turn: 0 }] }] });
+  r.unasked = [text().match(/^[^:]*: Poster/)?.[0], [...bubble.querySelectorAll('.tile')].map((el) => !!el.closest('details')), !!button('Send to')];
+
+  button('Don’t send').click();
+  // A user asked this in Gemini, which began to draw. There is no text in that answer.
+  await wait(500);
+  composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await wait(100);
+  say('user-query', 'take image of dog from chatgpt and write essay on it using extension');
+  say('model-response', '');
+  await until(() => /did not search/.test(text()) && shown());
+  r.drawn = [text(), bubble.querySelector('input').value];
+  button('Search ChatGPT').click();
+  await wait(500);
+  // Neither the chat nor the picture: sending it is not the first choice.
+  done({ fileType: 'picture', chats: [{ ...site, strong: false, title: 'Respiratory Overview', excerpt: 'x', files: [] }] });
+  await wait(300);
+  r.poor = [text(), [...bubble.querySelectorAll('footer button')].map((b) => [b.textContent, b.className])];
 
   // Without the octopus it is a box in the corner, also if the bubble was put away.
   click();

@@ -6,7 +6,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   const COMMANDS = new RegExp(COMMAND.source, 'gi');
   const ENDING = new RegExp(`(?:${COMMAND.source}\\s*)+$`, 'i');
   const HEADER = /Results from my (Gemini|ChatGPT|Claude)( and (Gemini|ChatGPT|Claude))? chats for/;
-  const SETUP = /I have a browser extension that can search my (Gemini|ChatGPT|Claude)/; // start of the setup text in welcome.html
+  const SETUP = /I have a browser extension that can search my (Gemini|ChatGPT|Claude)/; // start of the setup texts in guide.js
   const PLACEHOLDER = /^(key words|(\d to \d )?search words)$/i; // copied from the setup text, not a real search
   const EXAMPLE = /\b(examples?|e\.g|for instance|such as|like this|syntax|format|you (can|could|would|might)|if you)\b/i; // explaining the search code, not using it
   const MAX_IN_A_ROW = 3; // searches the assistant may ask for before you type something yourself
@@ -15,6 +15,19 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   const visible = (selector) => [...document.querySelectorAll(selector)]
     .find((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   const last = (selector) => [...document.querySelectorAll(selector)].at(-1);
+  /** The message box. If the site changed or shows another one, such as for making pictures: the lowest wide box you can type in. */
+  function messageBox() {
+    const known = visible(SEL.composer);
+    if (known || /\/settings\b/.test(location.pathname)) return known;
+    const low = (el) => el.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll('textarea, [contenteditable]')].filter((el) => (el.tagName === 'TEXTAREA' ? !el.disabled && !el.readOnly : el.isContentEditable)
+      && el.getBoundingClientRect().width >= 200 && getComputedStyle(el).visibility !== 'hidden'
+      && !el.closest(`dialog, [role="dialog"], [role="search"], nav, aside, ${SEL.user}, ${SEL.reply}`)).sort((a, b) => low(b) - low(a))[0];
+  }
+  /** Gemini draws a picture of whatever you type while its Images tool is on. */
+  const drawing = () => (here === 'Gemini' && [...['data-placeholder', 'placeholder', 'aria-label'].map((a) => messageBox()?.getAttribute(a)),
+    messageBox()?.parentElement.querySelector(':scope > [aria-hidden="true"]')?.textContent].some((t) => /^\s*describe your image/i.test(t || ''))
+    ? ' Gemini’s Images tool is on, so click Images to switch it off first.' : '');
 
   // ---- What the octopus says (buddy.js), in a speech bubble. If it is switched off: a box in the corner of the page.
   // Built without innerHTML, which Gemini's page forbids. ----
@@ -26,7 +39,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   const host = make('div');
   const box = make('section');
   const frame = make('div');
-  const title = make('header', 'AI Chat Bridge');
+  const title = make('header', 'Mr Octi');
   title.append(make('small', `v${chrome.runtime.getManifest?.().version || ''}`));
   const tail = make('canvas'); // the point of the speech bubble
   tail.className = 'tail';
@@ -56,6 +69,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     section:not(:has(+ footer:empty)):has(details, label) + footer { border-top: 2px solid #050505; }
     .menu { display: flex; flex-direction: column; gap: 6px; }
     .menu button { margin: 0; padding: 6px 8px; box-shadow: 2px 2px 0 #050505; font-weight: 400; text-align: left; text-transform: none; }
+    .check { margin: 0 0 6px !important; }
     .line { font-size: 11px; font-weight: 700; }
     .apps { display: flex; gap: 6px; }
     .apps button { margin: 0; padding: 4px 8px; font-size: 11px; box-shadow: 2px 2px 0 #050505; }
@@ -269,11 +283,11 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const menu = make('p');
     menu.className = 'menu';
     menu.append(...offered.map(([label, prompt]) => button(label, () => usePrompt(prompt(sites[from])))));
-    panel(`Ask ${here} about my chats in:`, apps, menu, ...(Team ? [teamButton()] : []));
+    panel(`Ask ${here} about my chats in:`, apps, menu, ...(Team ? [teamButton()] : []), ...(Guide ? [button(`Is ${here} working?`, Guide.check)] : []));
     menuOpen = true;
   }
   async function usePrompt(text) {
-    const composer = visible(SEL.composer);
+    const composer = messageBox();
     const copy = () => button('Copy the text', async () => { await navigator.clipboard.writeText(text); hide(); }, true);
     if (!composer) { panel(`I could not find ${here}’s message box.`, copy(), close()); return; }
     if ((composer.value ?? composer.textContent).trim()) { panel('Your message box already has text in it. Send or clear it first.', button('Back', showMenu, true), close()); return; }
@@ -405,7 +419,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     always.type = 'checkbox';
     label.append(always, ' Always send without asking');
     const time = seconds === undefined ? '' : ` (${seconds}s)`;
-    const found = chats.length ? `Found${time}: ${chats.map((c) => (asks.length > 1 ? `${c.title} (${c.site})` : c.title)).join(', ')}` : `No matching ${there} chats found${time}.`;
+    const found = chats.length ? `${chats.some((c) => c.strong) ? `Found${time}` : `I am not sure${time}. The closest I found`}: ${chats.map((c) => (asks.length > 1 ? `${c.title} (${c.site})` : c.title)).join(', ')}` : `No matching ${there} chats found${time}.`;
     // Which files are out of date: a later one in that chat has the same name, or it is a ZIP and separate files were made after it.
     const inChatOf = (x) => files.filter((y) => y.chat === x.chat && y !== x && y.f.turn !== undefined && x.f.turn !== undefined);
     const isZip = ({ f }) => /\.(zip|rar|7z)$/i.test(f.name);
@@ -503,7 +517,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const name = () => { allButtons.forEach((update) => update()); exact.textContent = text(); go.textContent = chosen().length ? `Attach ${chosen().length} and fill in` : `Send to ${here}`; };
     [...ticks, ...texts].forEach((t) => t.tick.addEventListener('change', name));
     let fileRows = [];
-    const main = ticks.filter((t) => (none ? !t.f.web : type ? t.f.fits : wanted || msg.code || !t.f.text)); // for other questions, code stays out of the way
+    const main = ticks.filter((t) => (none ? !t.f.web : type ? t.f.fits : wanted || msg.code)); // you did not ask for files, so they stay out of the way
     const rest = ticks.filter((t) => !main.includes(t));
     if (main.length) fileRows = [make('strong', none ? `No ${asked} file there. The files in ${manyChats ? 'these chats' : 'that chat'}:` : type === 'picture' ? 'Pictures in these chats:' : type ? `${type} files in these chats:` : 'Files in these chats:'), ...show(main)];
     else if (wanted && chats.length) {
@@ -511,11 +525,11 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
         await navigator.clipboard.writeText(JSON.stringify({ ...report, version: chrome.runtime.getManifest().version }, null, 2));
         copy.textContent = 'Copied';
       });
-      fileRows = [make('p', `I found no ${asked ? `${asked} file` : 'files'} in these chats. Please send me the report. You can also download the file in ${there} and drag it in here. Details: ${report?.files?.join(' | ') || 'none listed'}`), copy];
+      fileRows = [make('p', `I found no ${asked ? `${asked} file` : 'files'} in these chats. Is it in another chat? Then use “Not the right chat?” below. You can also download it in ${there} and drag it in here.`), copy];
     }
     if (rest.length) { // you asked for one kind, so the others stay out of the way
       const more = make('details');
-      more.append(make('summary', `Other files (${rest.length})`), ...show(rest));
+      more.append(make('summary', `${main.length || wanted ? 'Other files' : 'Files in these chats'} (${rest.length})`), ...show(rest));
       more.addEventListener('toggle', () => { if (more.open) load(rest); }); // not before you look
       if (/\b(images?|pictures?|photos?|pics?|diagrams?)\b/i.test(page.message) && rest.some((t) => t.f.web)) more.open = true; // you may mean these
       if (files.some((x, i) => ticks[i].tick.checked && isZip(x) && old(x))) { // you may want those instead
@@ -545,9 +559,11 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const words = wordsInput(topics(asks).join(' | '), retry);
     again.append(make('summary', 'Not the right chat?'), make('p', 'Type words that are really in that chat, or part of the file name.'), words, button('Search again', retry));
     name();
+    const poor = wanted && !main.length && !chats.some((c) => c.strong); // not the chat and not the file: better not to send it
+    if (poor) { go.className = ''; again.open = true; }
     panel(found, ...problems, ...(main.length ? [...fileRows, ...less] : [...less, ...fileRows]), details, again, label,
       go,
-      button('Don’t send', hide));
+      button('Don’t send', hide, poor));
     load(main);
     feel(chats.length ? 'found' : 'puzzled');
   }
@@ -555,44 +571,51 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   /** Types into the message box. Editors may restyle the text, so compare letters only and allow small differences. */
   async function fillIn(composer, text) {
     const letters = (s) => s.replace(/\s+/g, '');
+    const inside = () => letters(composer.value ?? composer.textContent);
+    const filled = async (tries) => {
+      for (let i = 0; i < tries; i++) {
+        if (inside().startsWith(letters(text).slice(0, 20)) && inside().length > letters(text).length * 0.9) return true;
+        await sleep(150);
+      }
+      return false;
+    };
     composer.focus();
-    document.execCommand('insertText', false, text);
-    for (let i = 0; i < 20; i++) {
-      const now = letters(composer.value ?? composer.textContent);
-      if (now.startsWith(letters(text).slice(0, 20)) && now.length > letters(text).length * 0.9) return true;
-      await sleep(150);
+    if (composer.matches('[data-lexical-editor]')) { // Gemini's new box keeps only the first line of typed text, so paste it
+      const carry = new DataTransfer();
+      carry.setData('text/plain', text);
+      getSelection().selectAllChildren(composer);
+      await sleep(100); // it notices the cursor a moment later
+      composer.dispatchEvent(new ClipboardEvent('paste', { clipboardData: carry, bubbles: true, cancelable: true }));
+      if (await filled(12)) return true;
+      if (inside()) return false; // something is there, so do not add it again
     }
-    return false;
+    document.execCommand('insertText', false, text);
+    return filled(20);
   }
 
-  // ---- First-time setup, started from welcome.html ----
-  async function setup() {
-    const { setupNote: note } = await chrome.storage.local.get('setupNote');
-    if (note?.site !== here || document.hidden) return;
-    await chrome.storage.local.remove('setupNote'); // use it once
-    if (Date.now() - note.at > 120000) return;
-    const copy = button('Copy the text', async () => {
-      await navigator.clipboard.writeText(note.text);
-      copy.textContent = 'Copied';
-    });
-    const type = async () => {
-      let composer;
-      for (let i = 0; i < 100 && !(composer = visible(SEL.composer)); i++) await sleep(300);
-      if (!composer) { panel('I could not find the message box. Copy the text, paste it into a new chat and send it.', copy, close()); return; }
-      await sleep(1500); // the page is still starting and may clear the box
-      if ((composer = visible(SEL.composer) || composer) && (composer.value ?? composer.textContent).trim()) {
-        panel('Your message box already has text in it. Clear it, then click Fill in.', button('Fill in', type, true), close());
-        return;
-      }
-      if (await fillIn(composer, note.text)) panel(note.next || 'The setup text is ready. Press Send.', close());
-      else panel('I could not fill in the message box. Copy the text, paste it into the box and send it.', copy, close());
-    };
-    if (note.kind === 'message') { type(); return; }
-    const list = make('ol');
-    list.append(...note.steps.map((t) => make('li', t)));
-    panel(note.copied ? 'The setup text is copied. Now:' : 'Click Copy the text, then:', list, copy, button('Can’t find it? Use this chat', type), close());
-  }
-  setup().catch(() => {});
+  // ---- Setting up and checking each app: guide.js, with what it needs from here ----
+  const Guide = globalThis.__acbGuide?.start({
+    me: here.toLowerCase(), sites, SEL, inChat, panel, button, close, make, hide, feel, sleep, visible, messageBox, fillIn, userKey,
+    copy: (text) => navigator.clipboard.writeText(text).then(() => true, () => false),
+    go: (url) => location.assign(url),
+    open: (url) => window.open(url, '_blank'),
+    ask: (msg) => chrome.runtime.sendMessage(msg).catch(() => null),
+    search: (command) => start(command),
+    said: () => last(SEL.user)?.textContent || '',
+    /** The newest reply, if it comes after your newest message. */
+    answer() {
+      const [user, reply] = [last(SEL.user), last(SEL.reply)];
+      return reply && user && user.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING ? reply : null;
+    },
+    writing: () => !!document.querySelector(STOP),
+    busy: () => !!port || host.isConnected,
+    /** He took care of this message, so nothing else has to react to it. */
+    handled(command) {
+      armed = null;
+      offeredFor = userKey();
+      if (command) handledKey = `${userKey()}|${JSON.stringify(command)}`;
+    },
+  });
 
   // ---- Files ----
   const size = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -630,7 +653,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
 
   /** Puts files into the page as if you pasted or dropped them. Returns true once the page shows something for them. */
   async function attach(files, tried) {
-    const composer = visible(SEL.composer);
+    const composer = messageBox();
     if (!composer) return false;
     const carry = () => { const d = new DataTransfer(); files.forEach((f) => d.items.add(f)); return d; };
     const ways = {
@@ -657,7 +680,9 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       const card = (el) => el.isConnected && el.getClientRects().length
         && (/upload|attach|preview|file|thumb|chip/i.test(`${el.tagName} ${el.className} ${el.getAttribute('data-test-id')} ${el.getAttribute('data-testid')}`)
           || el.querySelector('img[src^="blob:"], [class*="preview"], [class*="attach"], [class*="file"]')
-          || files.some((f) => el.textContent.includes(f.name.replace(/\.\w+$/, ''))));
+          || files.some((f) => el.outerHTML.includes(f.name.replace(/\.\w+$/, '')))
+          // Gemini's new page has no such names. There it is something in the message box that shows a picture or can be removed.
+          || (composer.closest('form')?.contains(el) && [el, ...el.querySelectorAll('*')].some((e) => e.matches('img, [role="progressbar"]') || /\b(remove|delete)\b/i.test(e.getAttribute('aria-label')))));
       let seen = 0;
       for (let i = 0; i < 20 && seen < 5; i++) {
         await sleep(300);
@@ -710,7 +735,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const tried = [];
     const ok = await attach(files, tried);
     const names = files.map((f) => f.name).join(', ');
-    const composer = visible(SEL.composer);
+    const composer = messageBox();
     const filled = composer && await fillIn(composer, work ? `${text}${failed.length ? `\nNot attached, because they could not be loaded: ${failed.map((f) => f.split(':')[0]).join(', ')}` : ''}`
       : `${text}\nFiles from those chats, attached to this message: ${names}`);
     const zips = [];
@@ -767,7 +792,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     skipOffer = true; // the old search code is still the newest reply
     panel('Opening your chat…');
     feel('carry');
-    for (let i = 0; i < 100 && !(visible(SEL.composer) && last(SEL.user)); i++) await sleep(300);
+    for (let i = 0; i < 100 && !(messageBox() && last(SEL.user)); i++) await sleep(300);
     await sleep(1500); // the page is still starting and may clear the box
     const page = { path: kept.path, user: userKey() };
     if (!isAt(page) || !last(SEL.user)) {
@@ -783,7 +808,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   async function deliver(text, page, files = [], auto = false) {
     const retry = (why) => panel(why, button(`Send to ${here}`, () => deliver(text, page, files), true), close());
     if (!isAt(page)) { goBack(text, page, files, auto); return; }
-    const composer = visible(SEL.composer);
+    const composer = messageBox();
     // If anything goes wrong, the results can still be copied by hand.
     const stuck = (why) => {
       const copy = button('Copy results', async () => {
@@ -841,9 +866,12 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   function arm() { armed = { before: userKey(), path: location.pathname, at: Date.now() }; }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.closest?.(SEL.composer)) arm();
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && (e.target.closest?.(SEL.composer) || messageBox()?.contains(e.target))) arm();
   }, true);
-  document.addEventListener('click', (e) => { if (e.target.closest?.(SEL.send)) arm(); }, true);
+  document.addEventListener('click', (e) => {
+    const submit = e.target.closest?.('button[type="submit"]')?.form; // a Send button with another name
+    if (e.target.closest?.(SEL.send) || (submit && submit.contains(messageBox() || null))) arm();
+  }, true);
 
   /** Searches in a text, put together for each assistant: a list of { word, query }, or null. */
   function toAsks(matches) {
@@ -886,7 +914,8 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   // press Enter there. Nothing is sent by itself.
   const Team = globalThis.__acbTeam;
   const me = here.toLowerCase();
-  const STOP = 'button[data-testid="stop-button"], button[aria-label^="Stop" i], button.send-button.stop'; // there while an answer is written
+  const STOP = 'button[data-testid="stop-button"], button[aria-label^="Stop" i], button.send-button.stop, button[data-test-id="stop-button"]'; // there while an answer is written
+  const USES = /\b(?:extension|(?:mr\.?\s*)?octi|octopus)\b/i; // you say that the extension should do it
   let team = null; // { goal, steps, at, files, note, chats, path, start, user, sent }, see lib/team.js
   let planned = ''; // the message that was already checked for a plan
   let later = ''; // you clicked Not now for the answer to this message
@@ -895,17 +924,32 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
 
   const ask = async (msg) => { try { return await chrome.runtime.sendMessage(msg); } catch { return null; } };
   const keepTeam = () => ask({ type: 'team-keep', team });
-  const saidLast = () => (last(SEL.user)?.textContent || '').replace(/^\s*you said:?\s*/i, '').trim();
+  /** The text of a message, with its lines. */
+  const linesOf = (el) => { const lines = [...el?.querySelectorAll('p') || []]; return lines.length > 1 ? lines.map((p) => p.textContent).join('\n') : el?.textContent || ''; };
+  const saidLast = () => linesOf(last(SEL.user)).replace(/^\s*you said:?\s*/i, '').trim();
   /** The newest answer, if it comes after your newest message. */
   function answer() {
     const [user, reply] = [last(SEL.user), last(SEL.reply)];
     return user && reply && user.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING ? reply : null;
   }
   function begin(goal, mine, steps) {
-    team = { goal: goal.slice(0, 3000), steps: [{ site: me, task: mine }, ...steps, { site: me, last: true }], at: 0, files: [], sent: true,
+    team = { goal: goal.slice(0, 3000), steps: [{ site: me, task: mine }, ...steps, ...(steps.at(-1)?.only ? [] : [{ site: me, last: true }])], at: 0, files: [], sent: true,
       user: userKey(), start: location.pathname, path: inChat.test(location.pathname) ? location.pathname : undefined };
     later = '';
     keepTeam();
+  }
+
+  /** What this chat is about: how it started, and what you say now. */
+  function goalOf(now) {
+    const start = document.querySelector(SEL.user)?.textContent.replace(/^\s*you said:?\s*/i, '').trim() || '';
+    return now.length < 100 && start !== now ? `${start.slice(0, 1200)} … ${now}` : now;
+  }
+  /** "Use the extension", after you asked to hand something over: you still mean that. */
+  function meantBefore(said) {
+    if (!USES.test(said) || said.length > 150 || meantSearch(said)) return null;
+    const before = ([...document.querySelectorAll(SEL.user)].at(-2)?.textContent || '').replace(/^\s*you said:?\s*/i, '').trim();
+    const found = Team.plan(before, me);
+    return found?.only ? { ...found, said: before } : null;
   }
 
   /** Looks at the page a few times a second. Returns true if this message is about a plan, so nothing else has to react to it. */
@@ -915,15 +959,14 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     if (armed && key !== armed.before && planned !== key) {
       planned = key;
       const said = saidLast();
-      const found = !HEADER.test(said) && !SETUP.test(said) && Team.plan(said, me);
-      if (found && (!team || team.at === 0 || !onTeamChat(key))) { armed = null; begin(said, found.mine, found.steps); }
+      const found = !HEADER.test(said) && !SETUP.test(said) && (Team.plan(said, me) || meantBefore(said));
+      if (found && (!team || team.at === 0 || !onTeamChat(key))) { armed = null; begin(found.only ? goalOf(found.said || said) : said, found.mine, found.steps); }
     }
     const text = answer()?.textContent.trim() || '';
     if (SETUP.test(saidLast())) return false; // it only saves the instructions
     const codes = command ? [] : Team.codes(text); // the assistant says who is next
     if ((!team || (team.sent && !onTeamChat(key))) && codes.some((c) => c.site !== me) && planned === key && later !== key && !Team.MARK.test(saidLast())) {
-      const [start, now] = [document.querySelector(SEL.user)?.textContent.replace(/^\s*you said:?\s*/i, '').trim() || '', saidLast()];
-      begin(now.length < 100 && start !== now ? `${start.slice(0, 1200)} … ${now}` : now, '', []);
+      begin(goalOf(saidLast()), '', []);
     }
     if (!team) return false;
     if (!team.sent) {
@@ -938,7 +981,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     if (team.path !== location.pathname && inChat.test(location.pathname) && key === team.user) { team.path = location.pathname; keepTeam(); }
     if (!onTeamChat(key)) return false;
     const mine = key === team.user;
-    if (command) {
+    if (command && !(mine && team.steps[1]?.only)) { // if you only want to hand it over, a search is a mistake
       if (!mine || team.at !== 0) return false;
       if (later === key || port) return true;
       later = key; // it searches, because your message names another assistant
@@ -963,7 +1006,8 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     const reply = answer();
     const text = reply?.textContent.trim() || '';
     const codes = Team.codes(text);
-    const question = !codes.length && /\?\s*$/.test(text) && text.length < 600 && !reply.querySelector('pre, code-block');
+    const only = team.steps.at(-1).only;
+    const question = !only && !codes.length && /\?\s*$/.test(text) && text.length < 600 && !reply.querySelector('pre, code-block');
     team.steps = Team.follow(team, codes);
     const next = team.steps[team.at + 1];
     const progress = make('p', Team.line(team));
@@ -974,6 +1018,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       later = userKey();
       team = null;
       keepTeam();
+      if (only) { feel('happy'); return; }
       progress.textContent = Team.line(done);
       panel('Everything is put together. Check the result, and ask for changes here.', progress, close());
       feel('happy');
@@ -986,12 +1031,12 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     };
     const task = next.last ? null : wordsInput(next.task, go);
     if (task) {
-      task.placeholder = 'the next useful part';
+      task.placeholder = only ? 'go on with this work' : 'the next useful part';
       task.maxLength = 300;
       task.setAttribute('aria-label', `What ${name} should do`);
     }
     if (!question) progress.textContent = Team.line({ ...team, at: team.at + 1 });
-    panel(question ? `${here} may have a question. Answer it first, or go on with ${name}${task ? ', who does' : ''}:` : task ? `${here} is done. Next, ${name} does:` : `${here} is done. Next, ${name} puts everything together.`,
+    panel(question ? `${here} may have a question. Answer it first, or go on with ${name}${task ? ', who does' : ''}:` : only ? `Shall I hand this over to ${name}? I’ll take your last messages and the files along. It should:` : task ? `${here} is done. Next, ${name} does:` : `${here} is done. Next, ${name} puts everything together.`,
       ...(task ? [task] : []), progress, button(`Hand over to ${name}`, go, true),
       ...(next.last ? [button('Finish here', () => { later = userKey(); team = null; keepTeam(); hide(); feel('happy'); })] : []), button('Not now', () => { later = userKey(); hide(); }));
     teamBox = true;
@@ -1008,6 +1053,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     if (r?.ok) {
       later = userKey();
       handed = { team, key: later, path: location.pathname };
+      handledKey = `${later}|${JSON.stringify(currentCommand())}`; // no search for this message any more
       team = null;
       hide();
       feel('happy');
@@ -1041,18 +1087,26 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
     skipOffer = true;
     panel(`Getting ${here}’s part ready…`);
     feel('carry', [work.steps[work.at - 1]?.site || me]);
-    for (let i = 0; i < 100 && !(visible(SEL.composer) && (!work.path || last(SEL.user))); i++) await sleep(300);
+    const before = userKey();
+    const own = () => (work.path ? !!armed : userKey() !== before); // you sent something yourself instead of waiting
+    for (let i = 0; i < 100 && !own() && !(messageBox() && (!work.path || last(SEL.user))); i++) await sleep(300);
     await sleep(1500); // the page is still starting and may clear the box
     if (team !== work) return;
-    if (!visible(SEL.composer)) { panel('I could not find the message box. If you have to log in, do that and refresh this page.', close()); return; }
+    if (!messageBox() && !own()) {
+      const copy = button('Copy the text', async () => { await navigator.clipboard.writeText(Team.compose(work)); copy.textContent = 'Copied'; }, true);
+      panel(`I can’t find ${here}’s message box yet, so I’ll keep looking. Does ${here} ask you to log in? Do that first.`, copy, close());
+      for (let i = 0; i < 1000 && team === work && host.isConnected && !own() && !messageBox(); i++) await sleep(300);
+      if (team !== work || !(own() || messageBox())) return;
+    }
+    if (own()) { team = null; keepTeam(); hide(); return; }
     team.before = userKey();
     planned = team.before;
     await fillWork();
   }
   async function fillWork(withFiles = true) {
-    const composer = visible(SEL.composer);
+    const composer = messageBox();
     const step = team.steps[team.at];
-    const title = step.last ? 'Last step: everything gets put together.' : `${here}’s part${step.task ? `: ${step.task}` : ''}.`;
+    const title = step.last ? 'Last step: everything gets put together.' : `${here}’s part${step.task ? `: ${step.task}` : ''}.` + drawing();
     const files = withFiles ? team.files : [];
     const text = Team.compose({ ...team, files });
     if (!composer || (composer.value ?? composer.textContent).trim()) {
@@ -1076,23 +1130,25 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   // It may look in Google Drive instead, or say that it cannot see other chats. If you clearly asked for something from
   // another assistant, offer to search there. Nothing is searched until you click.
   const NAME = { chatgpt: '(?:chat ?gpt|gpt)', gemini: 'gemini', claude: 'claude' };
-  const NOISE = new RegExp(`\\b(?:can|could|would|will|u|you|please|pls|plz|i|me|my|the|a|an|of|to|for|from|in|on|with|by|which|that|import|get|find|search|fetch|bring|take|open|show|give|send|use|check|look|read|grab|pull|copy|attach|make|did|do|was|have|had|want|need|what|made|created|wrote|gave|told|got|this|like|one|about|talking|summari[sz]e|continue|compare|chats?|conversations?|${Object.values(NAME).join('|')})(?:['’]?s)?\\b`, 'gi');
+  const NOISE = new RegExp(`\\b(?:can|could|would|will|u|you|please|pls|plz|i|me|my|the|a|an|of|to|for|from|in|on|with|by|which|that|import|get|find|search|fetch|bring|take|open|show|give|send|use|check|look|read|grab|pull|copy|attach|make|did|do|is|are|was|have|had|want|need|what|made|created|wrote|gave|told|got|this|like|one|about|talking|se|ki|ka|ke|ko|mein|mai|lao|laao|lana|dhundo|nikalo|karo|karke|kar|mera|meri|mere|wala|wali|wale|hai|tha|thi|summari[sz]e|continue|compare|chats?|conversations?|${Object.values(NAME).join('|')})(?:['’]?s)?\\b`, 'gi');
 
   /** Which assistants you asked about, and words to search for: a list like the one in currentCommand, or null. */
   function meantSearch(said) {
-    const message = said.replace(/^\s*you said:?\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    const message = said.replace(/^\s*you said:?\s*/i, '').replace(/\b(?:use|using|via|through)\s+(?:the\s+|my\s+|your\s+|this\s+)?(?:browser\s+)?extension\b(?:\s+to\b)?|\bextension\s+(?:use|se)\b(?:\s+kar\w*)?/gi, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, 500);
     if (/^(how|why)\b/i.test(message) || /\bapis?\b/i.test(message)) return null; // about the apps, not about your chats
     const direct = Object.keys(sites).filter((word) => new RegExp(
       `\\b(?:from|in|on|by|with)\\s+(?:(?:my|the|a|an|our|that|this|old|last|latest|recent|newest|earliest|first|previous|other)\\s+)*${NAME[word]}\\b`
       + `|\\b(?:ask|asked|told)\\s+${NAME[word]}\\b`
-      + `|\\b${NAME[word]}(?:['’]?s)?\\s+(?:chats?|conversations?|files?|made|created|wrote|gave|generated|built|has|had)\\b`, 'i').test(message));
+      + `|\\b${NAME[word]}(?:['’]?s)?\\s+(?:chats?|conversations?|files?|made|created|wrote|gave|generated|built|has|had)\\b`
+      + `|\\b${NAME[word]}\\s+(?:se|ki|ka|ke|mein|wala|wali|wale)\\b`, 'i').test(message)); // "ChatGPT se" is "from ChatGPT"
     if (!direct.length) return null;
     // "in Gemini and Claude" is both.
     const either = Object.values(NAME).join('|');
     const both = message.match(new RegExp(`\\b(?:${either})\\s*(?:,|&|and|or)\\s*(?:(?:in|from|my)\\s+)*(?:${either})\\b`, 'i'))?.[0] || '';
     const words = Object.keys(sites).filter((word) => direct.includes(word) || new RegExp(`\\b${NAME[word]}\\b`, 'i').test(both));
     // "…and zip it", "…then make the UI better" is what to do afterwards.
-    const parts = message.split(/[.!?;]\s|,?\s+(?:and|then|so)\s+(?=(?:then\s+)?(?:make|fix|add|improve|change|zip|give|send|tell|create|turn|convert|use|explain|summari[sz]e|update|edit|put|help|build|write)\b)/i);
+    const parts = message.split(/[.!?;]\s|\s+aur\s+|,?\s+(?:and|then|so)\s+(?=(?:then\s+)?(?:make|fix|add|improve|change|zip|give|send|tell|create|turn|convert|use|explain|summari[sz]e|update|edit|put|help|build|write)\b)/i);
     const part = parts.find((p) => words.some((w) => new RegExp(`\\b${NAME[w]}\\b`, 'i').test(p))) || message;
     const query = part.replace(NOISE, ' ').replace(/[^\p{L}\p{M}\p{N}\s+#._-]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/^(?:and|or)\b\s*|\s*\b(?:and|or)$/gi, '').split(' ').slice(0, 8).join(' ');
     return words.map((word) => ({ word, query: query || 'latest' }));
@@ -1103,18 +1159,19 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
   function offerSearch() {
     if (!armed || userKey() === armed.before || offeredFor === userKey() || port || host.isConnected || document.hidden) return;
     const user = last(SEL.user);
-    const reply = last(SEL.reply);
-    const text = reply?.textContent.trim();
-    if (!text || !user || !(user.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
-    quiet = { text, n: text === quiet.text ? quiet.n + 1 : 0 };
-    if (quiet.n < 8) return; // still being written
+    if (!user) return;
+    const text = answer()?.textContent.trim() || '';
+    const now = `${userKey()}|${text}`;
+    quiet = { text: now, n: now === quiet.text ? quiet.n + 1 : 0 };
+    // Still being written. An answer without text can be a picture: Gemini may start drawing instead of asking for your chat.
+    if (quiet.n < (text ? 8 : 40) || (!text && visible(STOP) && !USES.test(user.textContent))) return;
     offeredFor = userKey();
     const said = user.textContent;
     const asks = HEADER.test(said) || SETUP.test(said) ? null : meantSearch(said);
     if (!asks) return;
     const go = () => { if (words.value.trim()) start(asks.map((a) => ({ ...a, query: words.value.trim() }))); };
     const words = wordsInput(asks[0].query, go);
-    panel(`${here} did not search your ${names(asks)} chats. Should I? I will look for:`, words, button(`Search ${names(asks)}`, go, true), close());
+    panel(`${here} did not search your ${names(asks)} chats. Should I? I will look for:`, words, ...(drawing() ? [make('p', drawing().trim())] : []), button(`Search ${names(asks)}`, go, true), ...(Guide?.help() || []), close());
     feel('idea');
   }
 
@@ -1126,8 +1183,8 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       site: here,
       version: chrome.runtime.getManifest().version,
       language: document.documentElement.lang,
-      replies: count(SEL.reply), userMessages: count(SEL.user), messageBox: count(SEL.composer), sendButton: count(SEL.send),
-      commandSeen: !!currentCommand(), panelOpen: host.isConnected, waitingForReply: !!armed,
+      replies: count(SEL.reply), userMessages: count(SEL.user), messageBox: count(SEL.composer), otherBox: !visible(SEL.composer) && !!messageBox(), sendButton: count(SEL.send),
+      commandSeen: !!currentCommand(), setup: Guide?.state(), panelOpen: host.isConnected, waitingForReply: !!armed,
       editable: [...document.querySelectorAll('[contenteditable="true"], textarea')].map((el) =>
         `${el.tagName.toLowerCase()} ${el.getAttributeNames().join(' ')}`),
     });
@@ -1135,6 +1192,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
 
   resume().catch(() => {});
   arrive().catch(() => {});
+  Guide?.begin().catch(() => {});
 
   setInterval(() => {
     // The chat that asked was brand new and now has its address.
@@ -1144,6 +1202,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       || (armed.path !== location.pathname && inChat.test(armed.path)))) armed = null;
 
     const command = currentCommand();
+    if (Guide?.watch(command)) return;
     if (watchTeam(command)) return;
     if (!command) { steady = 0; steadyKey = ''; offerSearch(); return; }
     const key = `${userKey()}|${JSON.stringify(command)}`;
@@ -1157,6 +1216,7 @@ globalThis.__acbBridge = ({ here, others: sites, inChat, SEL }) => {
       handledKey = key;
       if (isExample()) { offer(); return; }
       inARow = HEADER.test(last(SEL.user)?.textContent) ? inARow + 1 : 1;
+      Guide?.works();
       if (inARow <= MAX_IN_A_ROW) { start(command); return; }
       panel(`${here} keeps asking for more searches, so I stopped.`, button('Search anyway', () => start(command), true), close());
     } else if (key !== handledKey && steady >= 8 && !port && !host.isConnected && !document.hidden) {

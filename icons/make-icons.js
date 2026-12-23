@@ -2,25 +2,25 @@
 import { deflateSync, crc32 } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
-const COLOURS = { y: '#ffc247', k: '#050505', w: '#f5eed8', c: '#ff4b18', b: '#087fe5' };
-// Two chats (c and b, with w lines of text) standing on a bridge (k) under a yellow sky (y).
+const COLOURS = { y: '#ffc247', k: '#2c1a4d', p: '#a77bf3', h: '#d9c4ff', w: '#ffffff', c: '#ff8fbd' };
+// Mr Octi: purple (p) with a shine (h), dark lines and eyes (k), and pink cheeks (c).
 const GRID = [
   'yyyyyyyyyyyyyyyy',
-  'yccccccyybbbbbby',
-  'yccccccyybbbbbby',
-  'ycwwwwcyybwwwwby',
-  'yccccccyybbbbbby',
-  'ycwwcccyybwwbbby',
-  'yccccccyybbbbbby',
-  'yyyccyyyyyybbyyy',
-  'yyycyyyyyyyybyyy',
-  'kkkkkkkkkkkkkkkk',
-  'kkkkkkkkkkkkkkkk',
-  'kkkkkyyyyyykkkkk',
-  'kkkyyyyyyyyyykkk',
-  'kkyyyyyyyyyyyykk',
-  'kkyyyyyyyyyyyykk',
-  'kkyyyyyyyyyyyykk',
+  'yyyyykkkkkkyyyyy',
+  'yyykkppppppkkyyy',
+  'yykphhpppppppkyy',
+  'ykphhpppppppppky',
+  'ykppkkppppkkppky',
+  'ykppwkppppwkppky',
+  'ykppkkppppkkppky',
+  'ykpccpkppkpccpky',
+  'yykppppkkppppkyy',
+  'yykppppppppppkyy',
+  'ykppkppppppkppky',
+  'kppkykpkkpkykppk',
+  'kpkyykpkkpkyykpk',
+  'ykyyyykyykyyyyky',
+  'yyyyyyyyyyyyyyyy',
 ];
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

@@ -9,19 +9,29 @@
 const log = document.getElementById('log');
 // #new copies the labels in ChatGPT's current code. Otherwise the older layout is used.
 const NEW = location.hash === '#new';
-const GEMINI = location.hash === '#gemini';
+const GEMINI = location.hash.startsWith('#gemini');
+const GEMINI_NEW = location.hash === '#gemini-new'; // the page Google is giving to more and more people
 const CLAUDE = location.hash === '#claude';
 const WORD = GEMINI || CLAUDE ? 'chatgpt' : 'gemini';
 const SECOND = CLAUDE ? 'gemini' : 'claude';
 const surface = document.getElementById('surface');
 if (NEW) surface.dataset.composerSurfaceVariant = 'default';
-surface.innerHTML = GEMINI
+// Gemini's new message box: typed text loses everything after its first line, and pasted text appears a moment later.
+function likeNewGemini(box) {
+  const put = (text) => setTimeout(() => box.replaceChildren(...text.split('\n').map((t) => Object.assign(document.createElement('p'), { textContent: t }))), 20);
+  box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertText' && e.data) { e.preventDefault(); put(e.data.split('\n')[0]); } });
+  box.addEventListener('paste', (e) => { const text = e.clipboardData.getData('text/plain'); if (text) { e.preventDefault(); put(text); } });
+}
+surface.innerHTML = GEMINI_NEW
+  ? '<form><div><span aria-hidden="true">Ask Gemini</span><div role="textbox" data-test-id="prompt-input" data-lexical-editor="true" contenteditable="true"></div></div><button type="submit" data-test-id="send-button">↑</button></form>'
+  : GEMINI
   ? '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea><button class="send-button" aria-label="Send message">Send</button>'
   : CLAUDE ? '<fieldset><div data-testid="chat-input" class="ProseMirror" contenteditable="true"></div><button aria-label="Send message">Send</button></fieldset>'
   : NEW
     ? '<div data-composer-markdown contenteditable="true"></div><button aria-label="Send">Send</button>'
     : '<div id="prompt-textarea" contenteditable="true"></div><button data-testid="send-button">Send</button>';
 const composer = surface.querySelector('[contenteditable]');
+if (GEMINI_NEW) { likeNewGemini(composer); surface.querySelector('form').addEventListener('submit', (e) => e.preventDefault()); }
 const requests = [];
 const sent = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -42,6 +52,15 @@ window.chrome = {
 };
 function say(role, text) {
   text = text.replace('[[gemini:', `[[${WORD}:`);
+  if (GEMINI_NEW) {
+    const turn = document.createElement('section');
+    turn.dataset.testId = role === 'user' ? 'user-query' : 'model-response';
+    const body = turn.appendChild(document.createElement('div'));
+    if (role === 'user') body.dataset.testid = 'user-prompt-content'; else body.dataset.modelResponseTurnId = 'r1';
+    body.append(...text.split('\n').map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+    log.append(turn);
+    return;
+  }
   if (GEMINI) {
     const turn = document.createElement(role === 'user' ? 'user-query' : 'model-response');
     const body = turn.appendChild(document.createElement(role === 'user' ? 'div' : 'message-content'));
@@ -90,7 +109,8 @@ say('assistant', '[[gemini: old command]]');
 <script>
 (async () => {
   const r = {};
-  await wait(4000);
+  for (let i = 0; i < 600 && !panelShown(); i++) await wait(100); // however busy the computer is
+  await wait(1000);
   r.afterOldChat = requests.length;
   r.offered = panelShown();
   ask('how do connectors work');

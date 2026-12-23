@@ -137,8 +137,9 @@ function say(tag, text) {
   previews.length = 0;
   next = { chats: [{ ...site, files: [made('a.html', 0), made('one.png', 0), made('broken.png', 0), made('picture of a cell', 0, { web: 'x' })] }] };
   await ask('files please', '[[chatgpt: some files]]');
-  await wait(3000);
   const tiles = () => [...box.querySelectorAll('.tile')].map((t) => [t.title, t.querySelector('canvas')?.width || t.querySelector('span').textContent, t.querySelector('input').checked]);
+  for (let i = 0; i < 600 && tiles().filter((t) => t[1] === 240).length < 2; i++) await wait(100); // however busy the computer is
+  await wait(1000);
   r.tiles = tiles();
   r.previews = previews.slice();
   const all = () => box.querySelector('button.all');

@@ -27,6 +27,15 @@ window.chrome = {
     connect: () => { messages.push({ type: 'port' }); return { onDisconnect: { addListener() {} }, onMessage: { addListener() {} }, disconnect() {}, postMessage() {} }; } },
 };
 function say(who, text) {
+  if (scene.startsWith('gemini')) {
+    const section = document.createElement('section');
+    section.dataset.testId = who === 'user' ? 'user-query' : 'model-response';
+    const body = section.appendChild(document.createElement('div'));
+    if (who === 'user') body.dataset.testid = 'user-prompt-content'; else body.dataset.modelResponseTurnId = 'r1';
+    body.append(...text.split('\n').map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+    document.getElementById('log').append(section);
+    return section;
+  }
   const turn = document.createElement('div');
   turn.dataset.messageAuthorRole = who;
   turn.textContent = text;
@@ -37,27 +46,52 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
 composer.addEventListener('paste', (e) => {
   if (!e.clipboardData.files.length) return;
   e.preventDefault();
-  for (const f of e.clipboardData.files) { const card = document.createElement('div'); card.className = 'file-preview'; card.textContent = f.name; document.getElementById('cards').append(card); }
+  for (const f of e.clipboardData.files) { const card = document.createElement('div'); card.className = 'file-preview'; card.textContent = f.name; document.getElementById('cards').append(card);
+    if (scene.startsWith('gemini')) { card.className = 'x9f619'; card.innerHTML = '<button type="button" aria-label="Remove file"></button>'; composer.parentElement.append(card); } }
 });
 const GOAL = 'Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.';
 const steps = [{ site: 'chatgpt', task: 'the HTML' }, { site: 'claude', task: 'the CSS' }, { site: 'chatgpt', last: true }];
 const file = (name) => ({ name, text: `/* ${name} */`, by: 'claude' });
-if (scene === 'arrive' || scene === 'filled') work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
+// Gemini's new message box: typed text loses everything after its first line, and pasted text appears a moment later.
+function likeNewGemini(box) {
+  const put = (text) => setTimeout(() => box.replaceChildren(...text.split('\n').map((t) => Object.assign(document.createElement('p'), { textContent: t }))), 20);
+  box.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertText' && e.data) { e.preventDefault(); put(e.data.split('\n')[0]); } });
+  box.addEventListener('paste', (e) => { const text = e.clipboardData.getData('text/plain'); if (text) { e.preventDefault(); put(text); } });
+}
+const NEW = scene.startsWith('gemini'); // Gemini's new page
+if (NEW) {
+  composer.removeAttribute('id');
+  Object.assign(composer.dataset, { testId: 'prompt-input', lexicalEditor: 'true' });
+  composer.setAttribute('role', 'textbox');
+  const form = document.createElement('form');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  composer.replaceWith(form);
+  form.append(composer);
+  document.querySelectorAll('button').forEach((b) => { b.dataset.testId = b.dataset.testid; delete b.dataset.testid; });
+  likeNewGemini(composer);
+}
+if (scene === 'gemini-arrive') work = { goal: GOAL, steps: [{ site: 'chatgpt', task: '' }, { site: 'gemini', task: 'the essay', only: true }], at: 1, files: [{ name: 'dog.txt', text: 'woof', by: 'chatgpt' }], note: 'You: draw a dog', chats: {}, sent: false };
+const LATE = ['late', 'own'].includes(scene); // the message box is not the usual one, and is not there yet
+if (LATE) { composer.removeAttribute('id'); composer.hidden = true; }
+if (scene === 'arrive' || scene === 'filled' || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
 if (scene === 'back') { say('user', GOAL); say('assistant', 'Here is the HTML.'); work = { goal: GOAL, steps, at: 2, files: [file('index.html'), file('style.css')], note: '', chats: {}, path: location.pathname, sent: false }; }
-const inChat = { test: (path) => scene !== 'arrive' && scene !== 'filled' && /team\.html/.test(path) };
+const inChat = { test: (path) => scene !== 'arrive' && scene !== 'filled' && !LATE && /team\.html/.test(path) };
 </script>
 <script src="../sites/buddy.js"></script>
 <script src="../sites/team.js"></script>
 <script src="../sites/bridge.js"></script>
 <script>
-__acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, inChat, SEL: {
+if (NEW) document.write('<script src="../sites/gemini-ask.js"><\/script>');
+else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, inChat, SEL: {
   reply: '[data-message-author-role="assistant"]', user: '[data-message-author-role="user"]', line: 'main p',
   composer: '#prompt-textarea', send: 'button[data-testid="send-button"]' } });
+</script>
+<script>
 (async () => {
   const r = {};
   const [pet, bubble] = roots;
   const canvas = pet.querySelector('canvas');
-  const stop = document.querySelector('[data-testid="stop-button"]');
+  const stop = document.querySelector('[data-testid="stop-button"], [data-test-id="stop-button"]');
   const text = () => (bubble.host.isConnected ? bubble.querySelector('section').textContent : '');
   const buttons = () => (bubble.host.isConnected ? [...bubble.querySelectorAll('button')].map((b) => b.textContent) : []);
   const button = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
@@ -152,7 +186,65 @@ __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, i
     say('assistant', 'Saved [[next claude: x]]');
     await wait(6000);
     r.setup = text();
+  } else if (scene === 'gemini-ask') {
+    // Gemini answers without the search code.
+    await ask('What is my latest chatgpt chat?');
+    say('assistant', 'I didn\'t receive any ChatGPT search results in this context, so I can\'t see which chat is your latest.');
+    await until(() => text());
+    r.latest = [text(), bubble.querySelector('input')?.value, of('port').length];
+    button('Close').click();
+    await ask('Make an html file to sell vedants\'s horses and hand over the css work to chatgpt using extension');
+    stop.hidden = false;
+    say('assistant', 'Here is a clean HTML5 file. <!DOCTYPE html>\nThe extension only searches chats.');
+    await wait(6000);
+    r.writing = text();
+    stop.hidden = true;
+    await until(() => text());
+    r.offer = [text(), bubble.querySelector('input').value];
+    button('Hand over').click();
+    await until(() => of('team-next').length);
+    r.next = of('team-next')[0].team.steps.map((s) => s.site);
+  } else if (scene === 'gemini-arrive') {
+    await until(() => /Attached|could not/.test(text()));
+    r.told = text();
+    r.box = [...composer.querySelectorAll('p')].map((p) => p.textContent);
+    r.cards = document.querySelectorAll('.x9f619').length;
+    r.sent = sent.length;
+  } else if (scene === 'hand') {
+    say('user', 'make a picture of a dog');
+    say('assistant', 'Here is your dog.');
+    await ask('hand over the essay work to gemini');
+    say('assistant', 'I can’t directly access Gemini in this chat.');
+    await until(() => text());
+    r.hand = [text(), bubble.querySelector('input').value, buttons(), of('team-keep').at(-1).team.steps.length];
+    r.goal = of('team-keep').at(-1).team.goal;
+    button('Not now').click();
+    await ask('extension use karo');
+    say('assistant', '[[gemini: dog image essay]]');
+    await until(() => text());
+    r.extension = [text(), bubble.querySelector('input')?.value];
+    button('Hand over').click();
+    await until(() => of('team-next').length);
+    await wait(6000);
+    const { team } = of('team-next')[0];
+    r.next = [team.steps[1].site, team.steps[1].task];
+    r.quiet = text();
+    r.port = of('port').length;
   } else {
+    if (LATE) {
+      await until(() => /keep looking/.test(text()));
+      r.waits = text();
+      if (scene === 'own') {
+        say('user', 'something else');
+        await until(() => !text());
+        composer.hidden = false;
+        await wait(5000);
+        r.own = [text(), composer.textContent, of('team-keep').at(-1).team];
+        document.getElementById('out').textContent = JSON.stringify(r);
+        return;
+      }
+      composer.hidden = false;
+    }
     await until(() => /Attached|could not/.test(text()));
     if (scene === 'filled') return;
     r.box = [composer.textContent, [...document.querySelectorAll('.file-preview')].map((c) => c.textContent), sent.length];

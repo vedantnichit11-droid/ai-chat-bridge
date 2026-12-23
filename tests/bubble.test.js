@@ -34,6 +34,13 @@ test('the octopus and its speech bubble', async () => {
   assert.equal(r.asked[0], 'what was my budget in chatgpt');
   assert.match(r.asked[1], /answer my last question/);
   assert.deepEqual(r.asked[2], Array(4).fill([false, true]), 'code is not pushed on you for other questions');
+  assert.match(r.title, /^Found/);
+  assert.deepEqual(r.unasked, ['I am not sure (2s). The closest I found: Poster', [true], true]);
+  assert.match(r.drawn[0], /did not search your ChatGPT chats/);
+  assert.equal(r.drawn[1], 'image dog');
+  assert.match(r.poor[0], /^I am not sure[^]*Respiratory[^]*found no picture file/);
+  assert.doesNotMatch(r.poor[0], /send me the report|Details:/);
+  assert.deepEqual(r.poor[1], [['Send to Gemini', ''], ['Don’t send', 'primary']]);
   assert.deepEqual(r.off, [true, '', 20, 100, 0], 'a plain box in the corner');
   assert.deepEqual(r.on, [true, 'bubble', good]);
 });

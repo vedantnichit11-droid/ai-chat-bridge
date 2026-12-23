@@ -1,8 +1,8 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, placeIn, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
 import { findChats, pick, shares } from './lib/find.js';
 import { BridgeError, closeTabs } from './lib/tabs.js';
-import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture } from './lib/sources.js';
+import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture, health } from './lib/sources.js';
 import { listen as listenForTeam } from './lib/team.js';
 
 const NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
@@ -42,9 +42,17 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 
 listenForTeam(); // handing work from one assistant to the next
 
-// Show new people what to do. Updates do not open it again.
-chrome.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === 'install') chrome.tabs.create({ url: 'welcome.html' });
+// New people meet Mr Octi in ChatGPT, see sites/guide.js. Updates open nothing.
+chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason === 'install') chrome.tabs.create({ url: 'https://chatgpt.com/' });
+  if (reason === 'update' && /^0\.(\d|1\d|2[01])\./.test(previousVersion)) chrome.storage.local.set({ upgraded: true }); // these had a setup page
+});
+
+// "Is it working?" Mr Octi asks if your chats in this tab can be read. The chats themselves are not passed on.
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (msg.type !== 'health' || !NAMES[msg.site]) return false;
+  health(msg.site, sender.tab).then(() => respond({ ok: true }), (e) => respond({ ok: false, error: e.message }));
+  return true;
 });
 
 // Only one Gemini search runs at a time, so two chats asking at once do not double the load.
@@ -142,7 +150,8 @@ chrome.runtime.onConnect.addListener((port) => {
     async function searchIn({ source, request }) {
       // "Get my website and zip it": the ZIP does not exist yet, so do not look for one.
       const parsed = parseTasks(request.split(/\s*[|\n]\s*/).map((r) => withoutType(r, resultType(message)) || r).join(' | '));
-      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message) }));
+      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message) }))
+        .map((t) => (!wanted && (asksTaste(message) || t.words.some(isTaste)) ? withTaste(t) : t));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
       const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
       const result = direct[source]

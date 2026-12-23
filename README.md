@@ -23,7 +23,7 @@ You need a computer with Chrome or Brave. It takes about 5 minutes.
 3. Click **Load unpacked**.
 4. Choose the folder that has `fonts`, `icons`, `lib` and `sites` inside.
 
-A setup page opens. Follow its 5 steps and you're done.
+ChatGPT opens, and **Mr Octi**, a little purple octopus, says hello in the corner. He helps you set up each app right there, tests it, and takes you to the next one.
 
 ## Use
 
@@ -36,15 +36,15 @@ Just ask, and say the other app's name:
 - In Gemini: `what did I decide about the logo in ChatGPT?`
 - In Claude: `find the budget app in ChatGPT and Gemini`
 
-The AI replies with a code like `[[gemini: budget app]]`. That's normal. The little octopus in the corner then tells you what it found. Click **Send**.
+The AI replies with a code like `[[gemini: budget app]]`. That's normal. Mr Octi then tells you what it found. Click **Send**.
 
-<p align="center"><img src="docs/octopus.png" width="600" alt="The purple octopus in all its moods: waiting, looking in ChatGPT with a green arm, in Gemini with a blue one, in Claude with an orange one, and more"></p>
+<p align="center"><img src="docs/octopus.png" width="600" alt="Mr Octi, the purple octopus, in all his moods: waiting, looking in ChatGPT with a green arm, in Gemini with a blue one, in Claude with an orange one, and more"></p>
 
-**The octopus:** it grows an extra arm for each app it is looking in: green for ChatGPT, blue for Gemini and orange for Claude. Drag it to a corner or the middle of a side. It sticks there, and its speech bubble follows. Click it for three ready-made questions, such as "Give me the latest update". You get other ones each time. They go into the message box, and you press Send. While it is saying something, a click puts the bubble away, and another click brings it back. To hide the octopus, click the extension's icon and open **Options**. You then get a plain box in the corner.
+**Mr Octi:** he grows an extra arm for each app he is looking in: green for ChatGPT, blue for Gemini and orange for Claude. Drag him to a corner or the middle of a side. He sticks there, and his speech bubble follows. Click him for three ready-made questions, such as "Give me the latest update". You get other ones each time. They go into the message box, and you press Send. Not sure if everything works? Click him and choose **Is ChatGPT working?** While he is saying something, a click puts the bubble away, and another click brings it back. To hide him, click the extension's icon and open **Options**. You then get a plain box in the corner.
 
 For files, tick the ones you want or click **Select all**, click **Attach and fill in**, wait for the upload, then press Send.
 
-**Build something together:** say who does what, for example `Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.` Each AI ends its part with a code like `[[next claude: the CSS]]`, and the octopus offers to hand the work to the next AI. You can change what it should do. Click **Hand over**: the next app opens with the task and the files filled in, and you press Enter. At the end it goes back to the first chat, where everything is put together, unless you click **Finish here**. “You” is the AI you are typing to, so name the others. Nothing is ever sent by itself. To pass on a chat you already have, click the octopus and choose **Hand this chat to …**
+**Build something together:** say who does what, for example `Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.` Each AI ends its part with a code like `[[next claude: the CSS]]`, and Mr Octi offers to hand the work to the next AI. You can change what it should do. Click **Hand over**: the next app opens with the task and the files filled in, and you press Enter. At the end it goes back to the first chat, where everything is put together, unless you click **Finish here**. “You” is the AI you are typing to, so name the others. Nothing is ever sent by itself. To pass on a chat you already have, just say `hand the essay over to Gemini`, or click Mr Octi and choose **Hand this chat to …** Your last messages and the files go along.
 
 **Tip:** keep one tab of each app open. It's faster, and no extra tabs pop up.
 
@@ -53,9 +53,9 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 | Problem | Fix |
 |---|---|
 | Nothing happens | Refresh the page and ask again |
-| The AI says it can't see your other chats | Click the extension's icon, then **Setup guide and help**, and redo the step for that app. Then start a new chat. |
+| The AI says it can't see your other chats | Click Mr Octi, then **Is ChatGPT working?** (or Gemini, or Claude). He tells you what is wrong and helps you fix it. |
 | It found the wrong chat | Click **Not the right chat?** in the bubble and type words that are really in that chat, or part of the file name |
-| The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", the octopus offers to search it. |
+| The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", Mr Octi offers to search it. |
 | Pictures or files are missing | Tick them in the bubble before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. |
 | The AI wrote code in the chat, not as a file | Ask for it by kind, such as "get the CSS file from my Gemini chat". The extension turns the code into a file. |
 | A long text is cut off | A message has room for about 16,000 characters, so only the parts that fit your question are sent. Say which part you need, such as "the last question of my ACM assignment chat". If the bubble says **Too long for one message**, tick that chat to attach all of its text as a file. |
@@ -77,7 +77,7 @@ What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Googl
 
 Download the ZIP again, replace the old files, click **↻** on the extensions page, and refresh your ChatGPT, Gemini and Claude tabs.
 
-Coming from 0.19 or older? Click the extension's icon, then **Setup guide and help**, and redo steps 2 and 4: ChatGPT and Claude now learn how to hand work over. From 0.13 or older, also redo step 3.
+Mr Octi then asks if the apps already know him. If he has learned something new, he asks to replace his old instructions.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -85,6 +85,7 @@ Coming from 0.19 or older? Click the extension's icon, then **Setup guide and he
 Plain JavaScript, no dependencies. Run the tests with `npm test` (Node.js 22.2+ and Chrome or Brave).
 
 - `sites/`: everything that depends on the three websites. Look here first if something breaks.
+- `sites/guide.js`: Mr Octi's setup and checks, with the text each AI gets.
 - `sites/team.js` and `lib/team.js`: hand work from one AI to the next.
 - `lib/`: picks what to search for and which chats fit best.
 - `background.js`: runs the searches.

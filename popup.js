@@ -78,7 +78,33 @@ $('autoSend').addEventListener('change', () => chrome.storage.local.set({ autoSe
 
 $('buddy').addEventListener('change', () => chrome.storage.local.set({ buddy: $('buddy').checked }));
 
-$('guide').addEventListener('click', () => chrome.tabs.create({ url: 'welcome.html' }));
+// Mr Octi does the rest on the page of that app, see sites/guide.js.
+const Guide = globalThis.__acbGuide;
+const NEXT = { works: ['Check', 'check'], saved: ['Test it', 'test'] };
+async function showApps() {
+  const all = await Guide.states();
+  $('apps').replaceChildren(...Guide.ORDER.map((site) => {
+    const state = all[site];
+    const [label, step] = (!Guide.needs(state) && NEXT[state.state]) || ['Set up', 'start'];
+    const row = document.createElement('li');
+    const name = document.createElement('span');
+    const small = document.createElement('small');
+    small.textContent = Guide.say(state);
+    name.append(`${Guide.SIGN[state?.state] || '✗'} ${Guide.NAME[site]}`, small);
+    const go = document.createElement('button');
+    go.textContent = label;
+    go.setAttribute('aria-label', `${label}: ${Guide.NAME[site]}`);
+    if (step === 'start' && state?.state !== 'skipped') go.className = 'primary';
+    go.addEventListener('click', async () => {
+      await Guide.plan(site, step);
+      await chrome.tabs.create({ url: Guide.HOME[site] });
+      window.close();
+    });
+    row.append(name, go);
+    return row;
+  }));
+}
+await showApps();
 
 let report = null;
 $('report').addEventListener('click', () => copy($('report'), JSON.stringify(report, null, 2)));

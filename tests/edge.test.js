@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
+import { asksTaste, matchedWords, placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
 import { takeDates, timeFit } from '../lib/dates.js';
 import { pick, shares, codeFiles, toExchanges } from '../lib/find.js';
 import { codeIn } from '../lib/code.js';
@@ -33,6 +33,7 @@ globalThis.chrome = {
   } },
 };
 await import('../background.js');
+await import('../sites/guide.js');
 const realTimeout = globalThis.setTimeout;
 const wait = (ms) => new Promise((r) => { realTimeout(r, ms); });
 globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, ms > 100 && ms <= 3000 ? 1 : ms, ...a); // skip the polite pauses
@@ -85,12 +86,11 @@ test('first and last chat are two questions', () => {
 });
 
 test('the setup texts: short enough, and every example in them works', () => {
-  const html = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
-  for (const [name, word] of [['forChatGPT', 'gemini'], ['forGemini', 'chatgpt'], ['forClaude', 'chatgpt']]) {
-    const text = html.match(new RegExp(`<template id="${name}">([^]*?)</template>`))[1];
+  for (const [name, word] of [['chatgpt', 'gemini'], ['gemini', 'chatgpt'], ['claude', 'chatgpt']]) {
+    const text = globalThis.__acbGuide.TEXT[name];
     assert.ok(text.length < 2300, `${name} is ${text.length} long`);
     assert.doesNotMatch(text, /[<>&]/);
-    if (name === 'forGemini') { // Gemini refuses the long one
+    if (name === 'gemini') { // Gemini refuses the long one
       assert.ok(text.length < 800, `${text.length} long`);
       const modes = [...text.matchAll(/\[\[chatgpt: ([^\]]+)\]\]/g)].map((m) => parseRequest(m[1]));
       assert.deepEqual(modes.map((e) => [e.mode, e.query]), [['search', 'key words'], ['recent', ''], ['oldest', ''], ['recent', ''], ['search', 'budget app'], ['search', 'budget app'], ['search', 'portfolio']]);
@@ -656,6 +656,55 @@ test('the last question of a very long chat arrives whole, from the right place'
   assert.match(nth.excerpt, /now question 22[^]*END 22/);
   assert.doesNotMatch(nth.excerpt, /END (21|23|30)/, 'and not the others');
   whole(long.excerpt);
+});
+
+test('what someone likes: "loves" is the same, "something like this" is not', async () => {
+  // A user asked what a friend likes. The chat said "loves", and chats with "like" in them came back instead, with their pictures.
+  for (const m of ['what does vedant like', 'what vedant likes', 'whats vedants favorite fruit', 'tell me the things vedant loves']) assert.ok(asksTaste(m), m);
+  for (const m of ['what does the app look like', 'make a website like apple', 'get the logo from chatgpt', 'what did we do yesterday']) assert.ok(!asksTaste(m), m);
+  const has = (text) => matchedWords(text, ['vedant', 'likes']).length;
+  assert.deepEqual([has('vedant loves apple'), has('vedant really like apples'), has('A poster for Vedant, something like this'), has('My favourite, says Vedant')], [2, 2, 1, 2]);
+  assert.deepEqual(parseRequest('what does the app look like').words.includes('likes'), false);
+
+  const wrong = Array.from({ length: 8 }, (_, i) => chat(i + 10, `Poster ${i}`, 50 + i, { snippet: 'Vedant, something like this' }));
+  const text = { [id(1)]: 'vedant loves apple\nhe is my firend' };
+  const long = `A poster for Vedant, something like this. ${'More about the poster. '.repeat(60)}I would love to help.`;
+  const read = async (n) => page(n, text[n] || long);
+  const right = chat(1, 'Apple question', 90);
+  for (const [name, search, recent] of [['the site finds it', async (q) => (/loves|^vedant$/.test(q) ? [...wrong, right] : wrong), []], ['it is too new for the search', async () => wrong, [right, ...wrong]]]) {
+    site = { search, recent: async () => recent, read };
+    for (const source of ['chatgpt', 'claude', 'gemini']) for (const [request, message] of [['vedant likes', 'what vedant likes in chatgpt'], ['vedant', 'what does vedant like, check chatgpt'], ['vedant favorite things', 'find what vedant likes']]) {
+      if (request.includes('things') && source !== 'chatgpt') continue;
+      const r = await ask(request, { source, message });
+      if (name === 'the site finds it' && source !== 'chatgpt' && r.chats[0].title !== right.title) { assert.ok(!r.chats[0].strong); continue; } // it may read only a few
+      assert.deepEqual([r.chats[0].title, r.chats[0].strong], [right.title, true], `${name}, ${source}: ${request}`);
+      assert.match(r.chats[0].excerpt, /loves apple/);
+    }
+  }
+  // Nobody said it: it does not pretend to know.
+  site = { search: async () => wrong, recent: async () => wrong, read };
+  assert.ok((await ask('vedant likes', { source: 'chatgpt', message: 'what does vedant like' })).chats.every((c) => !c.strong));
+});
+
+test('Mr Octi: new people meet him in ChatGPT, and he can check whether your chats can be read', async () => {
+  const opened = [];
+  const { create } = chrome.tabs;
+  chrome.tabs.create = async ({ url }) => { opened.push(url); };
+  listeners.installed({ reason: 'update', previousVersion: '0.22.0' });
+  listeners.installed({ reason: 'install' });
+  chrome.tabs.create = create;
+  assert.deepEqual(opened, ['https://chatgpt.com/']);
+  const health = (which) => new Promise((resolve) => { listeners.messages.forEach((f) => f({ type: 'health', site: which }, { tab: { id: 1, url: 'https://gemini.google.com/u/2/app' } }, resolve)); });
+  for (const which of ['chatgpt', 'gemini', 'claude']) {
+    const { get } = chrome.tabs;
+    chrome.tabs.get = async () => ({ id: 1, status: 'complete', url: { chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app', claude: 'https://claude.ai/new' }[which] });
+    site = { recent: async () => [] };
+    assert.deepEqual(await health(which), { ok: true }, which);
+    if (which === 'gemini') assert.deepEqual(calls.at(-1), ['recent', 2], 'the account of that tab');
+    site = { recent: async () => { throw Object.assign(new Error('Log in first.'), { code: 'login' }); } };
+    assert.deepEqual(await health(which), { ok: false, error: 'Log in first.' }, which);
+    chrome.tabs.get = get;
+  }
 });
 
 test('a place in a chat is not a time', () => {

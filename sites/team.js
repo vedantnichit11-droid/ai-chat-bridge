@@ -10,7 +10,7 @@ globalThis.__acbTeam ??= (() => {
 
   // How an assistant says that its part is done and who is next: [[next claude: write the CSS for index.html]]
   const CODE = /\[\[\s*next\s+(chat ?gpt|gemini|claude)\s*[:：]\s*([^\]\n]{0,400}?)\s*\]\]/gi;
-  const COPIED = /^(what (it|they|\w+) should do|their part|task|\.{3}|…)?\.?$/i; // from the instructions, not a real task
+  const COPIED = /^(what (it|they|\w+) should do|their part|(the )?task|\.{3}|…)?\.?$/i; // from the instructions, not a real task
   const MAX_STEPS = 12;
 
   const DO = 'do|does|make|makes|write|writes|create|creates|build|builds|handle|handles|design|designs|add|adds|code|codes|style|styles|fix|fixes|finish|finishes|improve|improves|test|tests|check|checks|review|reviews|take|takes|work|works|start|starts|continue|continues';
@@ -21,6 +21,7 @@ globalThis.__acbTeam ??= (() => {
   const BY = /(?:^|[,;.:\n]|\band\b)\s*((?:(?!by\b)[\w./+#-]+\s+){1,4}?)by\s+(you|chat ?gpt|gpt|gemini|claude?)\b/gi; // "html by you, css by Claude"
   const SPLIT = /\b(?:split|divide|share)\s+(?:up\s+)?(?:the\s+|this\s+)?(?:work|tasks?|parts?|it)\b|\b(?:together|as a team) with\b/i;
   const GIVEN = /\b(?:give|hand|pass|leave|assign)\s+((?:\S+\s+){1,6}?)(?:over\s+)?(?:to|for)\s*$/i; // "leave the CSS to Claude"
+  const ALSO = /^\s*(?:,|and\b|&)\s*((?:\S+\s+){1,6}?)(?:to|for)\s*$/i; // "…to Claude and the JS to Gemini"
   const NOT_TOLD = /\b(from|for|where|if|in|that|which|what|by|did|does|of|like)\s*$/i; // "the CSS that Claude made"
   const YOU = new RegExp(`(?<asked>\\b(?:can|could|would|will)\\s+)?\\b(?:you|u)(?:\\s*[:=]|\\s+(?:can\\s+|should\\s+|will\\s+)?(?:${DO})\\b)\\s*(?:on\\s+)?([^.,;!?\\n]*?)(?=\\s*(?:[.,;!?\\n]|\\b(?:and|then|let|while)\\b|$))`, 'gi');
   const NEXT = new RegExp(`[.;!?](?=\\s|$)|\\n|,?\\s+(?:and|then|while|till|until|after|when)\\s+(?:then\\s+)?(?:you|i|we|it|finally|bring|put|combine|send|give|will|zip|at)\\b|,?\\s*\\b(?:you|u|i)\\s+(?:can\\s+|will\\s+)?(?:${DO})\\b`, 'i');
@@ -29,7 +30,7 @@ globalThis.__acbTeam ??= (() => {
 
   /** "to do the CSS, and let" -> "the CSS". Empty if you did not really say what. */
   function taskIn(text) {
-    text = text.replace(/\s+\d+[.)]\s*$/, ''); // the number of the next one in a list
+    text = text.replace(/\s+(?:using|with|via|through)\s+(?:the\s+|my\s+)?(?:browser\s+)?extension\b[^]*$/i, '').replace(/^\s*(?:over|off)\s+/i, '').replace(/\s+\d+[.)]\s*$/, ''); // the number of the next one in a list
     let t = text.slice(0, text.search(NEXT) >= 0 ? text.search(NEXT) : undefined).replace(/^\s*(?:[:=]|->|→|[-–—]\s)\s*/, '').trim();
     for (let before = ''; before !== t;) {
       before = t;
@@ -39,10 +40,45 @@ globalThis.__acbTeam ??= (() => {
     return VAGUE.test(t) ? '' : t.slice(0, 300);
   }
 
+  // "Hand over the essay work to Gemini", "give this to Claude to check it", "ye Gemini ko de do". Only this one step: it does not come back.
+  const HANDS = /^\W*(?:(?:ok(?:ay)?|now|please|pls|plz|so|then|and|just|to|can you|could you|i want (?:you )?to|use the extension (?:to|and))[\s,]+)*(?:hand|give|pass|send|transfer|forward|share|move)\b/i;
+  const HAND_TO = new RegExp(`${HANDS.source}(.{0,200}?)\\s*\\b(?:to|with)\\s+(chat ?gpt|gpt|gemini|claude?)\\b([^]*)$`, 'i');
+  const HAND_KO = /^(.{0,150}?)\b(chat ?gpt|gpt|gemini|claude?)\s+ko\b([^]{0,150})$/i;
+  const KO_DO = /\b(?:de\s*do|dedo|de|dena|do|bhej\w*|hand\s*over|transfer|pass|send|share)\b/gi;
+  const TOOL = /\b(?:(?:by|with|via|through|and)\s+)?(?:us(?:e|ing)\s+)?(?:the\s+|my\s+|your\s+)?(?:browser\s+)?extension\b(?:\s+(?:use|se)\b)?(?:\s+kar\w*)?/gi;
+  const THIS = /^(?:(?:the|this|that|it|its|all|of|these|those|everything|whole|chat|conversation|work|ye|yeh|yah|is|isko|ise|wo|woh|usko|sab|sara|kaam|bhi|ab|aur|kar|karke|karo|please|pls|now)\b[\s.,!]*)*$/i;
+  const OTHER = /^\s*(?:api|sdk|models?|cli|pro|flash|code)\b/i; // "Gemini API" is not the assistant
+  function handOff(text, here) {
+    if (text.length > 400) return null;
+    text = text.replace(TOOL, ' ').replace(/\s+/g, ' ').trim();
+    if (new Set([...text.matchAll(APP)].map((m) => siteOf(m[1]))).size !== 1) return null; // for more than one, see plan()
+    const clean = (s) => { const t = s.replace(/^\s*(?:over|off)\b/i, '').replace(/\b(?:over|off)\s*$/i, '').replace(/^[\s,.:!?-]+|[\s,.:!?-]+$/g, ''); return THIS.test(t) ? '' : t; };
+    let task;
+    let app;
+    const to = text.match(HAND_TO);
+    const ko = !to && text.match(HAND_KO);
+    if (to) {
+      const [, thing, name, rest] = to;
+      const goal = rest.match(/^[\s,]*(?:to|and|so(?:\s+that)?(?:\s+(?:it|he|she)\s+can)?|for|then)\s+(?:(?:ask|tell|let)\s+(?:it|him|her)\s+(?:to\s+)?)?(.+)/i);
+      if (OTHER.test(rest) || !(goal || /^\s*(?:$|[.,;:!?-]|(?:the|this|that|it|now|please|pls)\b)/i.test(rest))) return null; // "Claude Monet"
+      app = name;
+      const [what, how] = [clean(thing), clean(goal ? goal[1] : rest)];
+      task = what && how ? `${what}: ${how}` : what || how;
+    } else if (ko && !OTHER.test(ko[3]) && new RegExp(KO_DO.source, 'i').test(ko[1] + ko[3])) {
+      app = ko[2];
+      task = [ko[1], ko[3]].map((s) => clean(s.replace(KO_DO, ' ').replace(/\s+/g, ' '))).filter(Boolean).join(' ');
+    } else return null;
+    const site = siteOf(app);
+    return site === here ? null : { mine: '', only: true, steps: [{ site, task: task.slice(0, 300), only: true }] };
+  }
+
   /** Who does what, if your message says so: { mine, steps: [{ site, task }] }, or null. `here` is the assistant you are talking to. */
   function plan(said, here) {
     const text = said.replace(/^\s*you said:?\s*/i, '').replace(CODE, ' ').trim();
-    if (text.length > 6000 || MARK.test(text) || /^\W*(how|why|what|when|which|who|where|did|does|is|are|was|were)\b/i.test(text) || !CREATE.test(text)) return null;
+    if (text.length > 6000 || MARK.test(text) || /^\W*(how|why|what|when|which|who|where|did|does|is|are|was|were)\b/i.test(text)) return null;
+    const hand = handOff(text, here);
+    if (hand) return hand;
+    if (!CREATE.test(text) && !HANDS.test(text)) return null;
     const names = [...text.matchAll(APP)].map((m) => ({ site: siteOf(m[1]), from: m.index, to: m.index + m[0].length }));
     const steps = [];
     const by = [...text.matchAll(BY)].map((m) => ({ site: /^you$/i.test(m[2]) ? here : siteOf(m[2]), task: taskIn(m[1]) }));
@@ -53,10 +89,12 @@ globalThis.__acbTeam ??= (() => {
     const yours = you.find((m) => !m.groups.asked) || you[0]; // "can you make a shop, you do the HTML"
     let clear = !!yours;
     let mine = yours ? taskIn(yours[2]) : '';
+    let gave = false; // the one before was given something
     names.forEach(({ site, from, to }, i) => {
       const before = text.slice(i ? names[i - 1].to : 0, from);
       const after = text.slice(to, names[i + 1]?.from);
-      const given = before.match(GIVEN);
+      const given = before.match(GIVEN) || (gave && before.match(ALSO));
+      gave = !!given;
       if (TALK.test(before)) return;
       const told = TOLD.test(before) && (/\blet\s*$/i.test(before) || DOES.test(after));
       const does = !NOT_TOLD.test(before) && DOES.test(after);
@@ -111,7 +149,7 @@ globalThis.__acbTeam ??= (() => {
         rest.splice(from++, 0, { site, task });
       }
     }
-    if (rest.length && !rest.at(-1).last) { // the one that put it together wants more to be done, so it does that again afterwards
+    if (rest.length && !rest.at(-1).last && !rest.some((s) => s.only)) { // the one that put it together wants more to be done, so it does that again afterwards
       delete done.at(-1).last;
       rest.push({ site: steps[0].site, last: true });
     }
@@ -136,14 +174,14 @@ globalThis.__acbTeam ??= (() => {
     const next = steps[at + 1];
     return [
       'I am building something with several AI assistants, one after another. Everything you need is in this message, so do not search my other chats.',
-      `This is what I asked for at the start${/\b(you|your|u)\b/i.test(goal) && steps[0].site !== step.site ? ` (“you” means ${first} there)` : ''}: “${safe(short(goal, 1500))}”`,
-      before.length ? `Done so far: ${before.map((s) => `${NAME[s.site]}${s.task ? ` (${safe(s.task)})` : ''}`).join(', ')}.` : '',
+      step.only ? `I worked on this with ${by}, and now I hand it over to you. I asked: “${safe(short(goal, 1500))}”` : `This is what I asked for at the start${/\b(you|your|u)\b/i.test(goal) && steps[0].site !== step.site ? ` (“you” means ${first} there)` : ''}: “${safe(short(goal, 1500))}”`,
+      before.length && !step.only ? `Done so far: ${before.map((s) => `${NAME[s.site]}${s.task ? ` (${safe(s.task)})` : ''}`).join(', ')}.` : '',
       step.last ? `Your part now: put everything together. Check that all parts fit, fix what does not, and give me the complete result.${step.task ? ` ${by} adds: “${safe(step.task)}”` : ''}`
-        : `Your part now: ${step.task ? safe(step.task) : 'the most useful next part. Decide what that is from what is already there'}.`,
-      step.last ? '' : 'Do only this part. Keep the names, ids and classes that are already used, and give complete files, not only the changes.',
+        : `Your part now: ${step.task ? safe(step.task) : step.only ? 'go on with this work from where it stopped' : 'the most useful next part. Decide what that is from what is already there'}.`,
+      step.last || step.only ? '' : 'Do only this part. Keep the names, ids and classes that are already used, and give complete files, not only the changes.',
       next ? `When your part is done, end your answer with this line, so that my browser extension can pass the work on. Change the words after the colon to what ${NAME[next.site]} has to know:\n[[next ${next.site}: ${safe(next.last ? 'put everything together' : next.task || 'the next part').replace(/[\]\n]/g, ' ')}]]` : '',
       files.length ? `Attached files so far: ${files.map((f) => `${safe(f.name)}${NAME[f.by] ? ` (from ${NAME[f.by]})` : ''}`).join(', ')}` : '',
-      note ? `What ${by} said last, for reference:\n[start]\n${safe(note).replace(/\[(?=(?:start|end)\])/gi, '[ ')}\n[end]` : '',
+      note ? `${step.only ? `The last messages of my chat with ${by}` : `What ${by} said last`}, for reference:\n[start]\n${safe(note).replace(/\[(?=(?:start|end)\])/gi, '[ ')}\n[end]` : '',
     ].filter(Boolean).join('\n');
   }
 

@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { runPage } from './browser.js';
 
 test('the setup texts are the ones the page script knows', () => {
-  const page = readFileSync(new URL('../welcome.html', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../sites/guide.js', import.meta.url), 'utf8');
   for (const names of ['Gemini and Claude', 'ChatGPT and Claude', 'ChatGPT and Gemini']) assert.ok(page.includes(`I have a browser extension that can search my ${names} chats`));
 });
 
-for (const layout of ['old', 'new', 'gemini', 'claude']) test(`search command on the page, ${layout} layout`, async () => {
+for (const layout of ['old', 'new', 'gemini', 'gemini-new', 'claude']) test(`search command on the page, ${layout} layout`, async () => {
   const r = await runPage(new URL(`./chatgpt.html#${layout}`, import.meta.url).href);
   assert.equal(r.error, undefined);
   assert.equal(r.afterOldChat, 0, 'old commands in history do not run by themselves');
@@ -30,7 +30,7 @@ for (const layout of ['old', 'new', 'gemini', 'claude']) test(`search command on
   assert.deepEqual(r.all, ['king of karts glitch', 'glitch', 'a', 'b | b2'], 'a search at the end of a long follow-up runs, and two at once are kept');
   assert.equal(r.total, 4, 'stops after three searches in a row');
   assert.equal(r.wideColon, 'partly');
-  const [first, second] = { gemini: ['chatgpt', 'claude'], claude: ['chatgpt', 'gemini'] }[layout] || ['gemini', 'claude'];
+  const [first, second] = { gemini: ['chatgpt', 'claude'], claude: ['chatgpt', 'gemini'] }[layout.replace('gemini-new', 'gemini')] || ['gemini', 'claude'];
   assert.deepEqual(r.two, [{ source: first, request: 'logo | font' }, { source: second, request: 'logo' }], 'both assistants in one go');
   assert.match(r.twoSent, /^Results from my \w+ and \w+ chats for “logo” and “font”/);
   assert.match(r.twoSent, /1\. Somewhere: COD glitch/);

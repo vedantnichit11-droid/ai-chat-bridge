@@ -21,10 +21,11 @@ globalThis.__acbBridge({
   others: { chatgpt: 'ChatGPT', claude: 'Claude' },
   inChat: /\/app\/[0-9a-f]+/i,
   SEL: {
-    reply: 'model-response message-content',
-    user: 'user-query',
+    // The old page, then the new one that Google is giving to more and more people.
+    reply: 'model-response message-content, [data-test-id="model-response"] [data-model-response-turn-id]',
+    user: 'user-query, [data-test-id="user-query"] [data-testid="user-prompt-content"]',
     line: 'main p, main code', // used only if no reply is found
-    composer: 'rich-textarea [contenteditable="true"], .ql-editor[contenteditable="true"]',
-    send: 'button.send-button:not(.stop), button[aria-label^="Send"]',
+    composer: 'rich-textarea [contenteditable="true"], .ql-editor[contenteditable="true"], [data-test-id="prompt-input"][role="textbox"], [data-test-id="prompt-input"][contenteditable="true"]',
+    send: 'button.send-button:not(.stop), button[data-test-id="send-button"], button[aria-label^="Send"]',
   },
 });

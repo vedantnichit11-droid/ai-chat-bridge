@@ -17,13 +17,14 @@
   </select>
   <p id="accountNote" role="status"></p>
 
-  <button id="guide" class="primary">Setup guide and help</button>
+  <p class="tag" id="appsTag">Do they know Mr Octi?</p>
+  <ul id="apps" aria-labelledby="appsTag"></ul>
 
   <details>
     <summary>Options</summary>
     <div class="body">
       <label class="row"><input type="checkbox" id="autoSend"> Send results without asking me first</label>
-      <label class="row"><input type="checkbox" id="buddy"> Show the octopus (if off, a plain box opens in the corner)</label>
+      <label class="row"><input type="checkbox" id="buddy"> Show Mr Octi (if off, a plain box opens in the corner)</label>
       <button id="rescan">Refresh accounts</button>
       <button id="check">Check this page</button> <button id="report" hidden>Copy report</button>
       <p id="result" role="status"></p>
@@ -32,6 +33,7 @@
   </main>
 
   <script src="sites/gemini-account.js"></script>
+  <script src="sites/guide.js"></script>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

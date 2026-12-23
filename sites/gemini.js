@@ -10,10 +10,10 @@
       'input[aria-label*="search" i]', 'main input[type="text"]', 'main input:not([type])'],
     // Result rows that carry no chat id; these are opened by clicking.
     searchRow: 'search-snippet, search-result, [data-test-id*="search-result"]',
-    userTurn: 'user-query',
-    modelTurn: 'model-response',
-    userText: '.query-text, user-query-content',
-    modelText: 'message-content, .markdown',
+    userTurn: 'user-query, [data-test-id="user-query"]', // the old page, then the new one
+    modelTurn: 'model-response, [data-test-id="model-response"]',
+    userText: '.query-text, user-query-content, [data-testid="user-prompt-content"]',
+    modelText: 'message-content, .markdown, [data-model-response-turn-id]',
     hidden: '.cdk-visually-hidden, .visually-hidden, .screen-reader-only, .sr-only, button, mat-icon, script, style, svg',
   };
   const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|PRE|TR|TABLE|BLOCKQUOTE|BR|SECTION)$/;

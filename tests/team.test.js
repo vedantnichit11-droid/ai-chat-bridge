@@ -24,13 +24,35 @@ test('reading who does what', () => {
     ['can you make a bakery website, you do the html and claude the css?', 'the html', 'claude: the css'],
     ['can you do the html of a shop and let claude do the css', 'the html of a shop', 'claude: the css'],
     ['make a site that looks good and let claude do the css', '', 'claude: the css'],
+    ['Make an html file to sell vedants\'s horses and hand over the css work to gemini using extension', '', 'gemini: the css work'], // how a user asked for this
+    ['make a site and let claude do the css using the extension', '', 'claude: the css'],
     ['make a site. let claude do the css and let claude do the icons', '', 'claude: the css and the icons'],
   ]) assert.deepEqual(short(m), want, m);
   assert.deepEqual(short(GOAL.replace('Claude', 'ChatGPT'), 'claude'), ['the HTML', 'chatgpt: the CSS', 'gemini: the JavaScript']);
 });
 
+test('handing over what you are doing', () => {
+  for (const [m, task, site = 'gemini'] of [
+    ['hand over the essay work to gemini', 'the essay work'], // how a user asked for this
+    ['please hand this over to gemini', ''], ['send it to gemini', ''], ['pass this to claude', '', 'claude'], ['can you transfer the essay to gemini?', 'the essay'],
+    ['give this image to gemini to write an essay', 'this image: write an essay'], ['hand over to gemini the essay work', 'the essay work'], ['now give it to claude and ask it to check the spelling', 'check the spelling', 'claude'],
+    ['use the extension to send this to gemini', ''], ['hand this to gemini using the extension', ''],
+    ['ye gemini ko de do', ''], ['gemini ko essay likhne do', 'essay likhne'], ['extension use karke gemini ko bhejo', ''],
+  ]) assert.deepEqual(plan(m, 'chatgpt'), { mine: '', only: true, steps: [{ site, task, only: true }] }, m);
+  assert.deepEqual(short('hand the CSS to Claude and the JS to Gemini'), ['', 'claude: the CSS', 'gemini: the JS'], 'two of them is a plan');
+  assert.equal(plan('give it to gemini', 'gemini'), null);
+  const steps = [{ site: 'chatgpt', task: '' }, { site: 'gemini', task: 'the essay', only: true }];
+  const t = compose({ goal: 'draw a dog … hand over the essay to gemini', steps, at: 1, files: [{ name: 'picture', by: 'chatgpt' }], note: 'You: draw a dog' });
+  assert.match(t, MARK);
+  assert.match(t, /I worked on this with ChatGPT[^]*Your part now: the essay\.[^]*picture \(from ChatGPT\)[^]*last messages of my chat with ChatGPT/);
+  assert.doesNotMatch(t, /\[\[|Do only this part|Done so far/);
+  assert.deepEqual(follow({ steps, at: 0 }, codes('[[next gemini: write about the dog]]')).map((s) => [s.site, s.task]), [['chatgpt', ''], ['gemini', 'write about the dog']], 'and it does not come back');
+});
+
 test('ordinary questions about other assistants are not a plan', () => {
-  for (const m of ['get the css file from gemini and combine it with the html file', 'what did claude do yesterday?', 'make the css that claude made better', 'write code that works with chatgpt and claude apis',
+  for (const m of ['send the results to gemini api', 'write code that sends text to gemini', 'give me a comparison of gemini and claude', 'take image of dog from chatgpt and write essay on it using extension', 'give the essay from gemini to me',
+    'how do i send this to gemini', 'send the invite to Claude Monet', 'send an email to my boss about gemini', 'use the extension', 'gemini ko kaise use kare',
+    'get the css file from gemini and combine it with the html file', 'what did claude do yesterday?', 'make the css that claude made better', 'write code that works with chatgpt and claude apis',
     'make a website like claude', 'write an essay about how gemini does search', 'get the zip claude made and fix the bugs', 'make a table of what chatgpt and claude can do', 'get the html from claude and make it better',
     'can bundle everything up and fix the bugs and finally make zip for the bulletin board website take the files from gemini', 'Create an app where you can ask claude to do tasks', 'you write a prompt for claude to write css', 'build a chrome extension to let claude write my emails', 'make a website that lets users ask gemini to create pictures',
     'make a script so i can have gemini check my grammar', 'write a story where claude does magic and gemini makes tea', 'write a page about text made by claude',
@@ -55,6 +77,7 @@ test('the message for the next assistant', () => {
 
 test('an assistant says who is next', () => {
   assert.deepEqual(codes('Here it is.[[next claude: the CSS]][[next Gemini: what it should do]]'), [{ site: 'claude', task: 'the CSS' }, { site: 'gemini', task: '' }]);
+  assert.deepEqual(codes('Done. [[next chatgpt: the task]]'), [{ site: 'chatgpt', task: '' }]);
   assert.deepEqual(codes('Done. [[next ChatGPT: check it]] Have fun!'), [{ site: 'chatgpt', task: 'check it' }]);
   for (const t of ['[[claude: budget app]]', 'Still writing [[next claude: the', `[[next claude: x]] ${'More text. '.repeat(40)}`]) assert.deepEqual(codes(t), [], t);
   const show = (steps) => steps.map((s) => `${s.site}:${s.last ? 'last' : s.task}`);
@@ -141,6 +164,18 @@ test('a second time in the same chat: old files do not replace newer ones', asyn
   did.splice(0);
 });
 
+test('handing over in the middle: the last messages and the picture go along', async () => {
+  const gpt = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/c/dog' };
+  tabs = [gpt];
+  sites = { __acbChatGPT: chat({ role: 'You', text: 'draw a dog' }, { role: 'ChatGPT', text: 'Here is your dog.', files: [{ name: 'picture', picture: true, id: 'd', chat: 'dog' }] }, { role: 'You', text: 'hand over the essay to gemini' }, { role: 'ChatGPT', text: '[[gemini: dog image essay]]' }) };
+  const only = [{ site: 'chatgpt', task: '' }, { site: 'gemini', task: 'the essay', only: true }];
+  assert.deepEqual(await tell({ type: 'team-next', team: { goal: 'x', steps: only, at: 0, files: [] }, from: 'chatgpt', path: '/c/dog' }, gpt), { ok: true });
+  assert.deepEqual([kept.team60.files.map((f) => f.id), kept.team60.steps[1].only], [['d'], true]);
+  assert.match(kept.team60.note, /You: draw a dog\n\nChatGPT: Here is your dog\.\n\nYou: hand over the essay to gemini/);
+  assert.doesNotMatch(kept.team60.note, /\[\[/);
+  did.splice(0);
+});
+
 test('when work cannot be handed over', async () => {
   const tab = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/' };
   tabs = [tab];
@@ -184,6 +219,41 @@ test('the page: the assistant says who is next', async () => {
   assert.match(r.coded[0], /^ChatGPT is done\. Next, Claude does:.*ChatGPT ✓ → Claude … → ChatGPT$/, 'no plan in your message, but the assistant says who is next');
   assert.deepEqual(r.coded.slice(1), ['write the CSS for index.html', 'fix my page … ok do it']);
   assert.equal(r.setup, '', 'the setup text also has such a code');
+});
+
+test('the page: handing over, also if the assistant searches instead', async () => {
+  const r = await page('hand');
+  assert.equal(r.error, undefined);
+  assert.match(r.hand[0], /^Shall I hand this over to Gemini\?/);
+  assert.deepEqual(r.hand.slice(1), ['the essay work', ['Hand over to Gemini', 'Not now'], 2]);
+  assert.match(r.goal, /^make a picture of a dog … hand over the essay work to gemini$/);
+  assert.match(r.extension[0], /^Shall I hand this over to Gemini\?/, '"use the extension" means what you asked before');
+  assert.equal(r.extension[1], 'the essay work');
+  assert.deepEqual([r.next, r.quiet, r.port], [['gemini', 'the essay work'], '', 0], 'and it does not search');
+});
+
+test('the page: the new Gemini, to and from it', async () => {
+  const [a, b] = await Promise.all([page('gemini-arrive'), page('gemini-ask')]);
+  assert.deepEqual([a.error, b.error], [undefined, undefined]);
+  assert.match(a.told, /^Gemini’s part: the essay\. Attached: dog\.txt\./);
+  assert.match(a.box[0], MARK);
+  assert.ok(a.box.length > 5 && a.box.includes('Your part now: the essay.') && a.box.at(-1) === '[end]', 'every line of it');
+  assert.deepEqual([a.cards, a.sent], [1, 0], 'attached once, and you press Enter');
+  assert.match(b.latest[0], /^Gemini did not search your ChatGPT chats\. Should I\?/);
+  assert.deepEqual(b.latest.slice(1), ['latest', 0]);
+  assert.equal(b.writing, '');
+  assert.match(b.offer[0], /^Gemini is done\. Next, ChatGPT does:/);
+  assert.equal(b.offer[1], 'the css work');
+  assert.deepEqual(b.next, ['gemini', 'chatgpt', 'gemini']);
+});
+
+test('the page: another kind of message box, that comes late', async () => {
+  const [a, b] = await Promise.all([page('late'), page('own')]);
+  assert.deepEqual([a.error, b.error], [undefined, undefined]);
+  assert.match(a.waits, /can’t find ChatGPT’s message box yet, so I’ll keep looking/);
+  assert.match(a.box[0], /Your part now: the CSS\./);
+  assert.deepEqual(a.box[1], ['index.html']);
+  assert.deepEqual(b.own, ['', '', null], 'you started with something else, so it gets out of the way');
 });
 
 test('the page: a new chat that gets work, and the last step in the first chat', async () => {

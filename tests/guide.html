@@ -1,0 +1,180 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<main><div id="log"></div></main>
+<div id="surface"></div>
+<pre id="out">PENDING</pre>
+<script>
+// Mr Octi's setup on a made-up page of ChatGPT, or with #gemini or #claude of those. Used by guide.test.js.
+// To look at it, add ?hello, ?paste, ?works, ?failed, ?check or ?menu to the address.
+const APP = location.hash.slice(1) || 'chatgpt';
+const SCENE = location.search.slice(1);
+const OTHER = APP === 'chatgpt' ? 'gemini' : 'chatgpt';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
+document.getElementById('surface').innerHTML = {
+  chatgpt: '<div id="prompt-textarea" contenteditable="true"></div><button data-testid="send-button">Send</button>',
+  gemini: '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea><button class="send-button" aria-label="Send message">Send</button>',
+  claude: '<fieldset><div data-testid="chat-input" class="ProseMirror" contenteditable="true"></div><button aria-label="Send message">Send</button></fieldset>',
+}[APP];
+const composer = document.querySelector('[contenteditable]');
+const roots = [];
+const requests = [];
+const opened = [];
+const copied = [];
+const asked = [];
+let healthy = true;
+const saved = {};
+window.open = (url) => { opened.push(url); };
+navigator.clipboard.writeText = async (text) => { copied.push(text); };
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
+window.chrome = {
+  storage: { local: {
+    get: async (keys) => Object.fromEntries([keys].flat().filter((k) => k in saved).map((k) => [k, structuredClone(saved[k])])),
+    set: async (values) => { Object.assign(saved, structuredClone(values)); },
+    remove: async (key) => { delete saved[key]; },
+  }, onChanged: { addListener() {} } },
+  runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} },
+    sendMessage: async (m) => { asked.push(m.type); return m.type === 'health' ? (healthy ? { ok: true } : { ok: false, error: 'Slow down.' }) : null; },
+    connect: () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener() {} }, disconnect() {}, postMessage(m) { requests.push(m); } }) },
+};
+if (SCENE && SCENE !== 'hello') saved.setup = { [APP]: { state: 'works', v: 99 }, [OTHER]: { state: 'saved', v: 99 } };
+function say(role, text) {
+  const mine = role === 'user';
+  const turn = document.createElement(APP === 'gemini' ? (mine ? 'user-query' : 'model-response') : 'div');
+  if (APP === 'gemini') turn.appendChild(document.createElement(mine ? 'div' : 'message-content')).textContent = text;
+  else {
+    turn.textContent = text;
+    if (APP === 'claude') turn.dataset.testid = mine ? 'user-message' : 'assistant-message';
+    else turn.dataset.messageAuthorRole = role;
+  }
+  document.getElementById('log').append(turn);
+}
+const send = () => { const text = composer.textContent; composer.textContent = ''; say('user', text); return text; };
+document.querySelector('#surface button').addEventListener('click', send);
+</script>
+<script src="../sites/buddy.js"></script>
+<script src="../sites/team.js"></script>
+<script src="../sites/guide.js"></script>
+<script src="../sites/bridge.js"></script>
+<script>
+document.write(`<script src="../sites/${{ chatgpt: 'chatgpt', gemini: 'gemini-ask', claude: 'claude' }[APP]}.js"><\/script>`);
+</script>
+<script>
+(async () => {
+  await until(() => roots.length > 1);
+  const r = {};
+  const [pet, bubble] = roots;
+  const canvas = pet.querySelector('canvas');
+  const text = () => bubble.querySelector('section').textContent;
+  const open = () => document.documentElement.contains(bubble.host);
+  const button = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name));
+  const press = async (name) => { await until(() => button(name)); if (!button(name)) throw new Error(`no button ${name}: ${text()}`); button(name).click(); await wait(100); };
+  const shows = async (words) => { await until(() => open() && text().includes(words)); if (!text().includes(words)) throw new Error(`never said "${words}": ${text()}`); };
+  const click = () => { for (const type of ['pointerdown', 'pointerup']) canvas.dispatchEvent(new PointerEvent(type, { clientX: 5, clientY: 5, pointerId: 1, bubbles: true })); };
+  const Guide = globalThis.__acbGuide;
+  const NAME = Guide.NAME[APP];
+  const mood = () => globalThis.__acbBuddy.mood;
+
+  if (SCENE && SCENE !== 'hello') {
+    await wait(600);
+    click();
+    if (SCENE === 'menu') return;
+    if (SCENE === 'paste') delete saved.setup[APP];
+    await press('Is ' + NAME);
+    if (SCENE === 'check') return;
+    if (SCENE === 'paste') { await press('Set up'); return; }
+    await press('Test it');
+    await until(() => composer.textContent);
+    send();
+    say('assistant', SCENE === 'works' ? `[[${OTHER}: latest]]` : 'I cannot see your other chats.');
+    return;
+  }
+
+  // The first visit: he says hello and sets this app up on this page.
+  await shows('Hi, I’m Mr Octi!');
+  r.hello = [text().includes('Good to know'), !!button('Later'), !!button('I don’t use'), bubble.querySelector('header').firstChild.textContent, requests.length];
+  if (SCENE) return;
+  await press('Set up ' + NAME);
+  if (APP === 'chatgpt') {
+    await shows('Press Send');
+    r.filled = composer.textContent.replace(/\s/g, '') === Guide.TEXT.chatgpt.replace(/\s/g, '');
+    r.notSent = document.querySelectorAll('#log > *').length;
+    send();
+    await wait(1000);
+    say('assistant', 'Saved');
+  } else {
+    await shows('I copied my instructions');
+    r.filled = copied[0] === Guide.TEXT[APP];
+    r.steps = bubble.querySelectorAll('ol li').length;
+    r.resumes = saved.guide?.step;
+    await press('I saved it');
+  }
+  await shows('Shall we test it?');
+  r.saved = [saved.setup[APP].state, saved.guide === undefined];
+
+  // The test: a real question. He waits until the answer is complete.
+  await press('Test it');
+  await shows('Press Send');
+  r.question = composer.textContent;
+  send();
+  say('assistant', 'I cannot see');
+  await wait(1200);
+  r.early = text().includes('doesn’t know me');
+  document.querySelector('#log > :last-child').lastChild.textContent = 'I cannot see your other chats, sorry.';
+  await shows('doesn’t know me yet');
+  r.failed = [saved.setup[APP].state, bubble.querySelectorAll('ol li').length, mood()];
+  await press('Test again');
+  await until(() => composer.textContent);
+  send();
+  say('assistant', `[[${OTHER}: latest]]`);
+  await shows('It works!');
+  await wait(4000);
+  r.works = [saved.setup[APP].state, mood(), requests.length, text().includes('It works!')];
+  await press('Show me');
+  await until(() => requests.length);
+  r.search = requests[0]?.asks.map((a) => [a.source, a.request]);
+  await press('Cancel');
+  await wait(300);
+  if (open()) await press('Close');
+
+  // On to the next app.
+  await wait(500);
+  click();
+  await press('Is ' + NAME);
+  await shows('is working');
+  r.check = [bubble.querySelectorAll('.check').length, text().includes('✗'), asked.filter((a) => a === 'health').length];
+  const next = button('Next: ');
+  r.next = next.textContent;
+  next.click();
+  await wait(200);
+  r.opened = [opened[0], saved.guide.site, saved.guide.step, open()];
+  healthy = false;
+  click();
+  await press('Is ' + NAME);
+  await shows('needs some help');
+  r.broken = text().match(/✗[^✗✓]*?Slow down\./)?.[0];
+
+  // A draft of yours is never replaced, also not by going to another page.
+  composer.textContent = 'my draft';
+  await press('Test it');
+  await shows('already has text');
+  r.draft = composer.textContent;
+  await press('Cancel');
+  composer.textContent = '';
+
+  // You ask something else instead of the test: that is just a normal question.
+  await wait(300);
+  click();
+  await press('Is ' + NAME);
+  await press('Test it');
+  await shows('Press Send');
+  composer.textContent = 'something else';
+  document.querySelector('#surface button').click();
+  say('assistant', `[[${OTHER}: logo]]`);
+  await until(() => requests.length > 1 || text().includes('Search your'));
+  r.other = [requests.length > 1 || text().includes('Search your'), text().includes('It works!')];
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
+</script>
