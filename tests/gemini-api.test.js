@@ -78,7 +78,7 @@ test('reads messages in order, with files and the picked answer', async () => {
 test('Gemini\'s formatting tags are turned into plain text, but code is left alone', async () => {
   const api = await load();
   const text = 'Uses <Expansion term="id Tech 3">The engine.</Expansion> here.\n<Steps>\n<Step subtitle="1 min" title="Set it">\nGo to **Options** -> **System**.\n</Step>\n</Steps>\n'
-    + '<Image alt="A map" src="x/1"/>\n```jsx\n<Button size="big">Hi</Button>\n```\n<ElicitationsGroup message="Stuck?">\n<Elicitation label="A" query="B > C?"/>\n</ElicitationsGroup>\n<FollowUp label="x" query="y"/>\nvector<Foo> v;';
+    + '<Image alt="A map" src="x/1"/>\n```jsx\n<Button size="big">Hi</Button>\n```\n<StyleElicitation />\n<ElicitationsGroup message="Stuck?">\n<Elicitation label="A" query="B > C?"/>\n</ElicitationsGroup>\n<FollowUp label="x" query="y"/>\nvector<Foo> v;';
   answer = () => [200, reply('hNvQHb', [[turn('q', text, 1)], null])];
   const out = (await api.read(ID, 0)).turns[1].text;
   assert.equal(out, 'Uses id Tech 3 (The engine.) here.\n\nSet it (1 min)\nGo to **Options** -> **System**.\n\n(picture: A map)\n```jsx\n<Button size="big">Hi</Button>\n```\n\nvector<Foo> v;');

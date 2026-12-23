@@ -30,11 +30,11 @@ for (const app of ['chatgpt', 'gemini', 'claude']) test(`Mr Octi sets up ${app}`
 });
 
 test('what he remembers', async () => {
-  const saved = { setupDone: ['login', 'chatgpt'], setup: { gemini: { state: 'works', v: VERSION - 1 }, claude: { state: 'skipped' } } };
+  const saved = { setupDone: ['login', 'chatgpt'], setup: { gemini: { state: 'works', v: VERSION.gemini - 1 }, claude: { state: 'skipped' } } };
   globalThis.chrome = { storage: { local: { get: async () => saved, set: async (v) => Object.assign(saved, v) } } };
   const all = await states();
   assert.deepEqual(all.chatgpt, { state: 'saved', v: 1 }, 'ticked on the setup page of an older version');
-  assert.deepEqual([undefined, all.chatgpt, all.gemini, all.claude, { state: 'failed', v: VERSION }].map(needs), [true, true, true, false, true], 'older instructions have to be replaced');
+  assert.deepEqual([needs(undefined, 'chatgpt'), needs(all.chatgpt, 'chatgpt'), needs(all.gemini, 'gemini'), needs(all.claude, 'claude'), needs({ state: 'failed', v: 99 }, 'claude'), needs({ state: 'works', v: VERSION.claude }, 'claude')], [true, true, true, false, true, false], 'older instructions have to be replaced');
   await plan('claude', 'test');
   assert.deepEqual([saved.guide.site, saved.guide.step], ['claude', 'test']);
 });

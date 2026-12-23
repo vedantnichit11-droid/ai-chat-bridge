@@ -1,5 +1,6 @@
 // Unusual requests and things going wrong. Runs background.js against a fake browser where Gemini and
 // ChatGPT answer directly.
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -91,7 +92,7 @@ test('the setup texts: short enough, and every example in them works', () => {
     assert.ok(text.length < 2300, `${name} is ${text.length} long`);
     assert.doesNotMatch(text, /[<>&]/);
     if (name === 'gemini') { // Gemini refuses the long one
-      assert.ok(text.length < 800, `${text.length} long`);
+      assert.equal(createHash('sha256').update(text).digest('hex').slice(0, 16), 'f568ca60d6f20454', 'Gemini accepted exactly this text. Any change has to be tried in its settings first');
       const modes = [...text.matchAll(/\[\[chatgpt: ([^\]]+)\]\]/g)].map((m) => parseRequest(m[1]));
       assert.deepEqual(modes.map((e) => [e.mode, e.query]), [['search', 'key words'], ['recent', ''], ['oldest', ''], ['recent', ''], ['search', 'budget app'], ['search', 'budget app'], ['search', 'portfolio']]);
       continue;

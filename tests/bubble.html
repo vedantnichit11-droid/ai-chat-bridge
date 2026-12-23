@@ -187,6 +187,31 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   r.unasked = [text().match(/^[^:]*: Poster/)?.[0], [...bubble.querySelectorAll('.tile')].map((el) => !!el.closest('details')), !!button('Send to')];
 
   button('Don’t send').click();
+  // Gemini did not ask, and you already said "Yes" to it. Its page has a hidden copy of your message.
+  await wait(500);
+  composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await wait(100);
+  const BALL = 'can you get the ball image from chatgpt i just created it';
+  say('user-query', `You said ${BALL}${BALL}`);
+  say('model-response', 'I can’t directly access your ChatGPT account. Want me to help recreate a similar ball image?');
+  await until(() => /did not search/.test(text()) && shown());
+  const ball = bubble.querySelector('input').value;
+  say('user-query', 'You said YesYes');
+  await wait(1000);
+  button('Search ChatGPT').click();
+  await wait(500);
+  const picture = { name: 'picture.png', picture: true, fits: true, id: 'p', chat: 'c', turn: 1 };
+  const chat = { ...site, title: 'Gemini Activity Summary', excerpt: 'THE WHOLE CHAT', files: [picture] };
+  done({ fileType: 'picture', chats: [chat] });
+  await wait(300);
+  r.ball = [ball, requests.findLast((q) => 'message' in q).message, bubble.querySelector('pre').textContent];
+  button('Don’t send').click();
+  // A question about the picture needs the text.
+  await ask('what did chatgpt say about the ball image', '[[chatgpt: ball image]]');
+  done({ fileType: 'picture', chats: [chat] });
+  await wait(300);
+  r.about = bubble.querySelector('pre').textContent;
+  button('Don’t send').click();
   // A user asked this in Gemini, which began to draw. There is no text in that answer.
   await wait(500);
   composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -206,7 +231,7 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   click();
   changed({ buddy: { newValue: false } }, 'local');
   const b = frame.getBoundingClientRect();
-  r.off = [shown(), frame.className, Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom), tail.getClientRects().length];
+  r.off = [shown(), frame.className, Math.round(document.documentElement.clientWidth - b.right), Math.round(innerHeight - b.bottom), tail.getClientRects().length];
   changed({ buddy: { newValue: true } }, 'local');
   click();
   r.on = [shown(), frame.className, fits()];

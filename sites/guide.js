@@ -4,7 +4,7 @@ globalThis.__acbGuide ??= (() => {
   const ORDER = ['chatgpt', 'gemini', 'claude'];
   const NAME = { chatgpt: 'ChatGPT', gemini: 'Gemini', claude: 'Claude' };
   const HOME = { chatgpt: 'https://chatgpt.com/', gemini: 'https://gemini.google.com/app', claude: 'https://claude.ai/new' };
-  const VERSION = 2; // make this higher when the texts below change. Then he asks everyone to replace the old one.
+  const VERSION = { chatgpt: 3, gemini: 1, claude: 3 }; // make these higher when the texts below change. Then he asks everyone to replace the old one.
 
   // What each assistant has to know. Every example in here is tested.
   const TEXT = {
@@ -12,7 +12,7 @@ globalThis.__acbGuide ??= (() => {
 
 I have a browser extension that can search my Gemini and Claude chats. You cannot see those chats yourself, but you can ask the extension.
 
-WHEN: I ask about something from Gemini or Claude: a chat, a file or picture, or what I worked on or decided there. Not when I only mention them or ask how they work.
+WHEN: I ask about something from Gemini or Claude: a chat, a file or picture, or what I worked on or decided there. Not when I only mention them or ask how they work, and never when I ask you to make something new.
 
 HOW: reply with only a search line and nothing else:
 [[gemini: key words]] or [[claude: key words]]
@@ -39,17 +39,17 @@ The extension passes your work on. If my message says that it is your turn, do t
 
 Do not search now. Just save this to your memory and reply “Saved”.`,
 
-    // Keep this one short and friendly: Gemini's settings refuse long texts with many strict rules.
-    gemini: `I have a browser extension that can search my ChatGPT and Claude chats. When I ask about something from ChatGPT or Claude, such as an old chat, a file to import or what I worked on there, reply with only a search line. Those chats and files are not in my Google Drive.
+    // Do not change this one. Gemini's settings refuse many texts, and users saved exactly this one. Longer versions, with pictures,
+    // Google Drive or [[next …]] in them, were refused. Handing work over does not need it: sites/team.js reads your own message.
+    gemini: `I have a browser extension that can search my ChatGPT and Claude chats. When I ask about something from ChatGPT or Claude, such as an old chat, a file or what I worked on there, reply with only a search line:
 [[chatgpt: key words]] or [[claude: key words]]
 Use 2 to 6 words that were probably in that chat, such as its topic or a file name. Write one line for each app or topic, at most 3.
 These also work: [[chatgpt: latest]], [[chatgpt: earliest]], [[chatgpt: latest 5]], [[chatgpt: latest budget app]], [[chatgpt: budget app from march]], [[chatgpt: portfolio but not the react one]]
-The extension then sends you the results as my next message. Use them to answer.
-To give them work, do your part and end with [[next chatgpt: the task]]`,
+The extension then sends you the results as my next message. Use them to answer.`,
 
     claude: `I have a browser extension that can search my ChatGPT and Gemini chats. You cannot see those chats yourself, but you can ask the extension.
 
-WHEN: I ask about something from ChatGPT or Gemini: a chat, a file or picture, or what I worked on or decided there. Not when I only mention them or ask how they work. Your own tool for past chats only sees Claude, so do not use it for this.
+WHEN: I ask about something from ChatGPT or Gemini: a chat, a file or picture, or what I worked on or decided there. Not when I only mention them or ask how they work, and never when I ask you to make something new. Your own tool for past chats only sees Claude, so do not use it for this.
 
 HOW: reply with only a search line and nothing else:
 [[chatgpt: key words]] or [[gemini: key words]]
@@ -104,7 +104,7 @@ The extension passes your work on. If my message says that it is your turn, do t
   }
   /** What he does on the next page of that app: start, fill, paste or test. */
   const plan = (site, step) => chrome.storage.local.set({ guide: { site, step, at: Date.now() } });
-  const needs = (s) => !s || s.state === 'failed' || (['saved', 'works'].includes(s.state) && !(s.v >= VERSION));
+  const needs = (s, site) => !s || s.state === 'failed' || (['saved', 'works'].includes(s.state) && !(s.v >= VERSION[site]));
   const line = (all) => ORDER.map((site) => `${NAME[site]} ${SIGN[all[site]?.state] || '✗'}`).join('  ');
   const say = (s) => SAYS[s?.state] || 'not set up';
 
@@ -122,7 +122,7 @@ The extension passes your work on. If my message says that it is your turn, do t
     const plain = (s) => s.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
     const typed = (el) => (el.value ?? el.textContent).trim();
     const loggedOut = () => /\/(login|auth)\b/.test(location.pathname) || (!!LOGIN[me] && !!ui.visible(LOGIN[me]));
-    const again = (all) => ORDER.find((site) => site !== me && needs(all[site]));
+    const again = (all) => ORDER.find((site) => site !== me && needs(all[site], site));
     const stop = () => { waiting = null; chrome.storage.local.remove('guide'); hide(); };
     const copyButton = (primary) => {
       const b = button('Copy the text', async () => { b.textContent = await ui.copy(TEXT[me]) ? 'Copied' : 'Could not copy'; }, primary);
@@ -168,7 +168,7 @@ The extension passes your work on. If my message says that it is your turn, do t
         feel('hi');
         return;
       }
-      const old = all[me] && all[me].state !== 'failed' && needs(all[me]);
+      const old = all[me] && all[me].state !== 'failed' && needs(all[me], me);
       const first = !Object.keys(all).length;
       const know = make('details');
       know.append(make('summary', 'Good to know'),
@@ -218,7 +218,7 @@ The extension passes your work on. If my message says that it is your turn, do t
 
     async function saved() {
       await chrome.storage.local.remove('guide');
-      await mark(me, { state: 'saved', v: VERSION });
+      await mark(me, { state: 'saved', v: VERSION[me] });
       await refresh();
       const all = await states();
       panel(`${here} should know me now. Shall we test it?`, progress(all), button('Test it', () => test(), true), ...nextButton(all), close());
@@ -240,7 +240,7 @@ The extension passes your work on. If my message says that it is your turn, do t
 
     async function passed(command) {
       ui.handled(command);
-      await mark(me, { state: 'works', v: VERSION });
+      await mark(me, { state: 'works', v: VERSION[me] });
       await refresh();
       const all = await states();
       const next = nextButton(all, true);
@@ -293,7 +293,7 @@ The extension passes your work on. If my message says that it is your turn, do t
       const out = loggedOut();
       const [all, chats] = await Promise.all([states(), out ? { error: 'log in first' } : ui.ask({ type: 'health', site: me })]);
       const box = !!ui.messageBox();
-      const state = needs(all[me]) && all[me]?.state !== 'failed' && all[me] ? 'old' : all[me]?.state;
+      const state = needs(all[me], me) && all[me]?.state !== 'failed' && all[me] ? 'old' : all[me]?.state;
       const rows = [
         [!out, out ? 'You are not logged in' : 'You are logged in'],
         [box, box ? 'I can see the message box' : 'I can’t find the message box'],
@@ -324,9 +324,9 @@ The extension passes your work on. If my message says that it is your turn, do t
         return;
       }
       await refresh();
-      if (!needs(mine) || mine?.state === 'failed' || Date.now() - setupLater < LATER) return;
+      if (!needs(mine, me) || mine?.state === 'failed' || Date.now() - setupLater < LATER) return;
       for (let i = 0; i < 60 && ui.busy(); i++) await sleep(1000); // something else comes first
-      if (!ui.busy() && needs(mine)) await greet();
+      if (!ui.busy() && needs(mine, me)) await greet();
     }
 
     return {

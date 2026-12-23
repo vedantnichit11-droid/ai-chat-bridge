@@ -99,10 +99,10 @@
   const untag = (text) => text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part
     .replace(new RegExp(`<Expansion${ATTR}>([^]*?)</Expansion>`, 'g'), (t, body) => `${attr(t, 'term')} (${body.trim()})`)
     .replace(tag('Image'), (t) => `(picture: ${attr(t, 'alt') || attr(t, 'caption') || 'no description'})`)
-    .replace(tag('FollowUp|Elicitation'), '') // suggested next questions
+    .replace(tag('FollowUp|\\w*Elicitation'), '') // suggested next questions
     .replace(tag('Step'), (t) => attr(t, 'title') + (attr(t, 'subtitle') ? ` (${attr(t, 'subtitle')})` : ''))
     .replace(tag('Steps|ElicitationsGroup'), '')
-    .replace(tag('Step|Steps|ElicitationsGroup|Elicitation|FollowUp', '/'), ''))).join('');
+    .replace(tag('Step|Steps|ElicitationsGroup|\\w*Elicitation|FollowUp', '/'), ''))).join('');
 
   const clean = (text) => untag(text)
     .replace(/https?:\/\/googleusercontent\.com\/\S+/g, '(picture)') // a placeholder, not a real address

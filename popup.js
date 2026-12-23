@@ -85,7 +85,7 @@ async function showApps() {
   const all = await Guide.states();
   $('apps').replaceChildren(...Guide.ORDER.map((site) => {
     const state = all[site];
-    const [label, step] = (!Guide.needs(state) && NEXT[state.state]) || ['Set up', 'start'];
+    const [label, step] = (!Guide.needs(state, site) && NEXT[state.state]) || ['Set up', 'start'];
     const row = document.createElement('li');
     const name = document.createElement('span');
     const small = document.createElement('small');

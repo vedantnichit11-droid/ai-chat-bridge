@@ -36,6 +36,10 @@ test('the octopus and its speech bubble', async () => {
   assert.deepEqual(r.asked[2], Array(4).fill([false, true]), 'code is not pushed on you for other questions');
   assert.match(r.title, /^Found/);
   assert.deepEqual(r.unasked, ['I am not sure (2s). The closest I found: Poster', [true], true]);
+  assert.deepEqual(r.ball.slice(0, 2), ['latest ball image', 'can you get the ball image from chatgpt i just created it'], 'your message once, and not the "Yes" after it');
+  assert.match(r.ball[2], /^Results from my ChatGPT chats for “latest ball image”\nThe picture is attached to this message, from “Gemini Activity Summary” .*https:\/\/chatgpt\.com\/c\/1\nUse it for what I asked: “can you get the ball image from chatgpt i just created it”/);
+  assert.doesNotMatch(r.ball[2], /WHOLE CHAT/, 'only the picture');
+  assert.match(r.about, /answer my last question[^]*THE WHOLE CHAT/);
   assert.match(r.drawn[0], /did not search your ChatGPT chats/);
   assert.equal(r.drawn[1], 'image dog');
   assert.match(r.poor[0], /^I am not sure[^]*Respiratory[^]*found no picture file/);

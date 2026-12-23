@@ -119,7 +119,7 @@
   /** ChatGPT lays out some answers with its own tags, such as <row> and <icon/>. Code is left as it is. */
   const untag = (text) => text.split(/(```[^]*?(?:```|$)|`[^`\n]*`)/).map((part, i) => (i % 2 ? part
     : part.replace(PICTURE_TAG, (tag) => (subject(tag) ? `[picture: ${subject(tag)}]` : '[pictures]'))
-      .replace(/<\/?(?:row|col|box|icon|text|Cite|badge|divider|grid|grid-item|flow|flow-item|card|carousel)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
+      .replace(/<\/?(?:row|col|box|icon|text|Cite|badge|divider|grid|grid-item|flow|flow-item|card|carousel|WritingBlock)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
 
   /** A long text ChatGPT wrote in canvas, or its changes to one. It is sent to a tool as JSON, not as a normal reply. */
   function canvasText({ recipient, content }) {

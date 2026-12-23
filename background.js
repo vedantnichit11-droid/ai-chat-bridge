@@ -43,7 +43,27 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 listenForTeam(); // handing work from one assistant to the next
 
 // New people meet Mr Octi in ChatGPT, see sites/guide.js. Updates open nothing.
+/** Runs in pages that were open before the extension was installed or updated. The extension cannot work there until they are loaded again. */
+function askToRefresh() {
+  if (document.getElementById('acb-refresh')) return;
+  const box = document.createElement('div');
+  box.id = 'acb-refresh';
+  box.setAttribute('role', 'status');
+  box.style.cssText = 'position:fixed;z-index:2147483647;top:16px;right:16px;max-width:280px;padding:12px 14px;background:#f5eedc;color:#111;border:2px solid #111;box-shadow:4px 4px 0 #ff4b1f;font:14px/1.45 monospace';
+  const go = document.createElement('button');
+  go.textContent = 'Refresh';
+  go.style.cssText = 'display:block;margin-top:10px;padding:6px 12px;background:#ffc043;color:#111;border:2px solid #111;font:bold 13px monospace;cursor:pointer';
+  go.addEventListener('click', () => location.reload());
+  box.append('Mr Octi was updated. He can’t work on this page until you refresh it.', go);
+  document.documentElement.append(box);
+}
+
 chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+  if (reason === 'install' || reason === 'update') {
+    // Only a note: refreshing by itself could lose what you were typing.
+    chrome.tabs.query({ url: ['https://chatgpt.com/*', 'https://gemini.google.com/*', 'https://claude.ai/*'] })
+      .then((tabs) => tabs.forEach((t) => chrome.scripting.executeScript({ target: { tabId: t.id }, func: askToRefresh }).catch(() => {}))).catch(() => {});
+  }
   if (reason === 'install') chrome.tabs.create({ url: 'https://chatgpt.com/' });
   if (reason === 'update' && /^0\.(\d|1\d|2[01])\./.test(previousVersion)) chrome.storage.local.set({ upgraded: true }); // these had a setup page
 });
