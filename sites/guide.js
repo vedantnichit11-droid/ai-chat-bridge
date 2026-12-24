@@ -300,12 +300,13 @@ The extension passes your work on. If my message says that it is your turn, do t
         [!!chats?.ok, chats?.ok ? `I can read your ${here} chats` : `I can’t read your ${here} chats: ${chats?.error || 'the extension was updated. Refresh this page.'}`],
         [state === 'works' ? true : state === 'saved' ? null : false, state === 'works' ? `${here} knows how to ask me` : state === 'saved' ? `${here} should know me, but we have not tested it`
           : state === 'old' ? `${here} still has my old instructions` : `${here} does not know me yet`],
+        ...(ui.limit?.() ? [[false, ui.limit()]] : []),
       ];
       const good = rows.every(([ok]) => ok === true);
       const others = ORDER.filter((s) => s !== me).map((s) => `${NAME[s]}: ${say(all[s])}`).join('. ');
       panel(good ? `${here} is working.` : rows.some(([ok]) => ok === false) ? `${here} needs some help:` : `${here} looks good, but let’s test it:`,
         ...rows.map(([ok, t]) => { const p = make('p', `${ok ? '✓' : ok === null ? '?' : '✗'} ${t}`); p.className = 'check'; return p; }), make('p', `${others}.`),
-        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), true)] : [button(`Set up ${here}`, setUp, true)]), ...nextButton(all, good), close());
+        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), true)] : [button(`Set up ${here}`, setUp, true)]), ...nextButton(all, good), ...(ui.finish?.() || []), close());
       feel(good ? 'happy' : 'puzzled');
     }
 

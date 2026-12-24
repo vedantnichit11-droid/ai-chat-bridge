@@ -177,7 +177,7 @@ globalThis.__acbBuddy ??= (() => {
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'button');
   canvas.setAttribute('aria-label', 'Mr Octi: ready-made questions and help');
-  canvas.title = 'I’m Mr Octi. Click me for questions and help. Drag me anywhere. To hide me, open AI Chat Bridge and look in Options.';
+  canvas.title = 'I’m Mr Octi. Click me for questions and help. Drag me anywhere. To hide me, open Crosstalk and look in Options.';
   Object.assign(canvas.style, { position: 'fixed', zIndex: 99998, width: `${W * SIZE}px`, height: `${H * SIZE}px`,
     cursor: 'grab', touchAction: 'none', userSelect: 'none' });
   host.attachShadow({ mode: 'closed' }).append(canvas);

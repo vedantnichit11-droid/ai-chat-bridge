@@ -32,6 +32,7 @@ const sent = [];
 document.querySelector('button').addEventListener('click', () => { sent.push(composer.textContent); say('user-query', composer.textContent); composer.textContent = ''; });
 </script>
 <script src="../sites/buddy.js"></script>
+<script src="../sites/limit.js"></script>
 <script src="../sites/team.js"></script>
 <script src="../sites/bridge.js"></script>
 <script src="../sites/gemini-ask.js"></script>
@@ -223,6 +224,20 @@ document.querySelector('button').addEventListener('click', () => { sent.push(com
   await wait(300);
   r.about = bubble.querySelector('pre').textContent;
   button('Don’t send').click();
+  // A user asked for the file after old chats were added. Gemini said that it cannot get files.
+  r.follow = [];
+  for (const said of ['Yes\ncan you give me the original pdf? from chatgpt', 'get the pdf from chatgpt pls', 'can you find the budget sheet? from chatgpt', 'Find it in ChatGPT. Then make the UI better']) {
+    await wait(500);
+    say('user-query', 'Results from my ChatGPT and Claude chats for “acm assignment”\nToday is 2026-12-23.');
+    say('model-response', 'Want me to solve Q4 through Q6 next?');
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(100);
+    say('user-query', said);
+    say('model-response', 'I can’t retrieve the original PDF file directly from ChatGPT.');
+    await until(() => /did not search/.test(text()) && shown());
+    r.follow.push(bubble.querySelector('input').value);
+    button('Close').click();
+  }
   // A user asked this in Gemini, which began to draw. There is no text in that answer.
   await wait(500);
   composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));

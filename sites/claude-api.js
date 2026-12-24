@@ -175,7 +175,7 @@
         });
       }
     });
-    for (const [key, { name, at, text }] of made) if (key.startsWith('artifact:')) add(key, at, { made: key, name, size: text.length });
+    for (const [key, { name, at, text }] of made) if (key.startsWith('artifact:')) add(key, at, { made: key, name, size: text.length, ...(/^\s*<(!doctype|html)\b/i.test(text) && !/<\/html>/i.test(text) ? { open: true } : {}) }); // open: it breaks off
     // Two different files can have the same name.
     const names = new Map();
     for (const { file } of files.values()) {

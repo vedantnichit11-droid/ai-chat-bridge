@@ -41,6 +41,7 @@ test('the octopus and its speech bubble', async () => {
   assert.match(r.ball[2], /^Results from my ChatGPT chats for “latest ball image”\nThe picture is attached to this message, from “Gemini Activity Summary” .*https:\/\/chatgpt\.com\/c\/1\nUse it for what I asked: “can you get the ball image from chatgpt i just created it”/);
   assert.doesNotMatch(r.ball[2], /WHOLE CHAT/, 'only the picture');
   assert.match(r.about, /answer my last question[^]*THE WHOLE CHAT/);
+  assert.deepEqual(r.follow, ['acm assignment pdf', 'acm assignment pdf', 'budget sheet', 'latest'], 'the topic you were on, but only if you name nothing else');
   assert.match(r.drawn[0], /did not search your ChatGPT chats/);
   assert.equal(r.drawn[1], 'image dog');
   assert.match(r.poor[0], /^I am not sure[^]*Respiratory[^]*found no picture file/);

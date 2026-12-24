@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPage } from './browser.js';
 
+await import('../sites/limit.js');
 await import('../sites/team.js');
-const { plan, codes, follow, compose, line, MARK } = globalThis.__acbTeam;
+const { plan, codes, follow, rescue, instead, compose, line, MARK } = globalThis.__acbTeam;
 const short = (m, here = 'chatgpt') => { const p = plan(m, here); return p && [p.mine, ...p.steps.map((s) => `${s.site}: ${s.last ? 'last' : s.task}`)]; };
 const GOAL = 'Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.';
 
@@ -279,6 +280,63 @@ test('several pictures without a name in one answer all go along, older ones do 
   did.splice(0);
 });
 
+test('the limit is used up in the middle: the next one gets what is there, and knows what is missing', async () => {
+  const claude = { id: 50, windowId: 1, index: 0, status: 'complete', url: 'https://claude.ai/chat/ab-9' };
+  tabs = [claude];
+  const page = `<!DOCTYPE html>\n<html>\n<body>\n${'<p>one line of the shop</p>\n'.repeat(12)}</body>\n</html>`;
+  const half = `${page.slice(0, 330)}\n<p>new line`;
+  sites = { __acbClaude: chat({ role: 'You', text: 'Build a big shop' }, { role: 'Claude', text: `**index.html**\n\`\`\`html\n${page}\n\`\`\`\n**style.css**\n\`\`\`css\n${css}\`\`\`` },
+    { role: 'You', text: 'add more products' }, { role: 'Claude', text: `Sure, here is the new page.\n\n**index.html**\n\`\`\`html\n${half}` }) };
+  const job = { goal: 'Build a big shop … add more products', steps: [{ site: 'claude', task: '', stopped: 'all' }, { site: 'gemini', task: '', rescue: 'all' }], fixed: true, at: 0, files: [], backup: ['gemini', 'chatgpt'] };
+  assert.deepEqual(await tell({ type: 'team-next', team: job, from: 'claude', path: '/chat/ab-9' }, claude), { ok: true });
+  const next = kept.team60;
+  assert.deepEqual(next.files.map((f) => [f.name, !!f.cut]).sort(), [['index (last complete version).html', false], ['index.html', true], ['style.css', false]]);
+  assert.deepEqual([next.backup, next.at, next.chats], [['gemini', 'chatgpt'], 1, { claude: '/chat/ab-9' }]);
+  assert.match(next.tail, /new line$/);
+  assert.match(next.note, /You: add more products[^]*Claude: Sure, here is the new page\.[^]*\(code: see the attached files\)/);
+  const text = compose(next);
+  assert.match(text, MARK);
+  assert.match(text, /Claude was working on this, but my usage limit there ran out before it was finished\. You go on from there\. I asked: “Build a big shop … add more products”/);
+  assert.match(text, /do not start again\.\nYour part now: go on exactly where it stopped, and finish everything I asked for\./);
+  assert.match(text, /index\.html breaks off in the middle\. Give me the complete file\./);
+  assert.match(text, /The answer of Claude broke off here:\n\[start\]\n[^]*new line\n\[end\]/);
+  // Gemini is used up too, before it did anything: ChatGPT gets the same.
+  const gemini = { id: 60, windowId: 1, index: 1, status: 'complete', url: 'https://gemini.google.com/app' };
+  sites = {}; // nothing is read
+  assert.deepEqual(await tell({ type: 'team-next', team: { ...next, at: 0, steps: instead(next, 'chatgpt') }, from: 'gemini', path: '/app', pass: true }, gemini), { ok: true });
+  const third = kept.team50;
+  assert.deepEqual([third.steps.map((s) => s.site), third.files, third.tail, third.note, third.chats], [['claude', 'chatgpt'], next.files, next.tail, next.note, next.chats]);
+  did.splice(0);
+});
+
+test('a long text that stopped goes along as a file, and nothing is lost with many files', async () => {
+  const gpt = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/c/essay' };
+  tabs = [gpt];
+  const essay = 'A sentence about the sea. '.repeat(300);
+  sites = { __acbChatGPT: chat({ role: 'You', text: 'write a long essay' }, { role: 'ChatGPT', text: `${essay}And then`, files: Array.from({ length: 12 }, (_, i) => ({ name: `f${i}.txt`, id: `i${i}`, chat: 'essay' })) }) };
+  const job = { goal: 'write a long essay', steps: [{ site: 'chatgpt', task: '', stopped: 'all' }, { site: 'claude', task: '', rescue: 'all' }], at: 0, files: [] };
+  assert.deepEqual(await tell({ type: 'team-next', team: job, from: 'chatgpt', path: '/c/essay' }, gpt), { ok: true });
+  const { files, more, note } = kept.team50;
+  assert.deepEqual([files.length, files[0].name, files[0].cut, more], [10, 'answer so far.txt', true, ['f9.txt', 'f10.txt', 'f11.txt']]);
+  assert.ok(files[0].text.endsWith('And then') && files[0].text.length > 7000 && note.length < 8100);
+  assert.match(compose(kept.team50), /did not fit into this message, so ask me if you need them: f9\.txt, f10\.txt, f11\.txt/);
+  did.splice(0);
+});
+
+test('who finishes what: the plan goes on after that', () => {
+  const plan3 = [{ site: 'claude', task: 'the HTML' }, { site: 'gemini', task: 'the CSS' }, { site: 'claude', last: true }];
+  const a = rescue({ steps: plan3, at: 0 }, 'chatgpt', 'all');
+  assert.deepEqual(a.map((s) => [s.site, s.task, !!s.last]), [['claude', 'the HTML', false], ['chatgpt', 'the HTML', false], ['gemini', 'the CSS', false], ['claude', undefined, true]]);
+  assert.equal(line({ steps: a, at: 1 }), 'Claude (stopped) → ChatGPT … → Gemini → Claude');
+  assert.match(compose({ goal: 'x', steps: a, at: 1 }), /finish this: the HTML\.\nDo only this part[^]*\[\[next gemini: the CSS\]\]/);
+  const b = rescue({ steps: plan3, at: 0 }, 'gemini', 'all'); // it is next anyway
+  assert.deepEqual(b.map((s) => [s.site, s.task]), [['claude', 'the HTML'], ['gemini', 'the HTML and the CSS'], ['claude', undefined]]);
+  const c = rescue({ steps: plan3, at: 2 }, 'gemini', 'all'); // the last step stops
+  assert.deepEqual([c.at(-1).site, c.at(-1).last], ['gemini', true]);
+  assert.match(compose({ goal: 'x', steps: c, at: 3 }), /do not start again\.\nYour part now: put everything together/);
+  assert.equal(compose({ goal: 'my message', steps: [{ site: 'claude' }, { site: 'gemini', rescue: 'all', fresh: true }], at: 1 }), 'my message');
+});
+
 test('when work cannot be handed over', async () => {
   const tab = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/' };
   tabs = [tab];
@@ -316,6 +374,45 @@ test('the page: offers the next step when the answer is finished', async () => {
   assert.match(r.question, /may have a question/);
   assert.match(r.goesOn[0], /Next, Claude does:.*ChatGPT ✓ → Claude … → Gemini$/);
   assert.equal(r.goesOn[1], 'yellow CSS');
+});
+
+test('the page: the limit is used up, and you choose who goes on', async () => {
+  const [r, old] = await Promise.all([page('limit'), page('limit-old')]);
+  assert.deepEqual([r.error, old.error], [undefined, undefined]);
+  assert.deepEqual(r.soft, ['', null], 'a smaller model can still go on');
+  assert.match(r.offer[0], /^Your ChatGPT limit is used up until .*M\. Which AI should finish it\?/);
+  assert.deepEqual(r.offer.slice(1), [['Continue in Gemini', 'Continue in Claude', 'Not now'], true]);
+  assert.deepEqual([r.notNow, r.menu], ['', true], 'not again by itself, but you can still do it');
+  const [{ goal, steps, at }, pass, same] = r.next;
+  assert.deepEqual([goal, steps, at, pass, same], ['Build a big shop website', [{ site: 'chatgpt', task: '', stopped: 'all' }, { site: 'claude', task: '', rescue: 'all' }], 0, false, true]);
+  assert.equal(r.quiet, '');
+  assert.deepEqual(r.back, {}, 'it answers again');
+  assert.deepEqual([old.old, old.menu], ['', true], 'an old chat that you only look at');
+});
+
+test('the page: the one you named goes on, or who is left', async () => {
+  const r = await page('limit-asked');
+  assert.equal(r.error, undefined);
+  assert.match(r.asked[0], /^Your ChatGPT limit is used up\. You wanted Gemini to go on\./);
+  assert.deepEqual([r.asked[1], r.plans], [['Continue in Gemini', 'Not now'], 0], 'it is not a plan to hand it over right away');
+  assert.match(r.left[0], /Gemini is used up too, so that leaves Claude\./);
+  assert.deepEqual(r.left[1], ['Continue in Claude', 'Not now']);
+  assert.match(r.none[0], /Claude is used up too until .*M, and Gemini is used up too\.Your work stays in this chat/);
+  assert.deepEqual(r.none[1], ['Try Claude anyway', 'Try Gemini anyway', 'Not now'], 'the one that is back first');
+  assert.deepEqual(r.steps, [[{ site: 'chatgpt', task: 'the HTML', stopped: 'all' }, { site: 'gemini', task: 'the HTML', rescue: 'all' }, { site: 'claude', task: 'the CSS' }], 'Fourth: You do the HTML, let Claude do the CSS.']);
+  assert.match(r.plan[0], /Your Claude limit is used up\./);
+  assert.deepEqual(r.plan[1], ['Give it to Gemini instead', 'Hand over to Claude', 'Not now']);
+  assert.deepEqual(r.instead, [{ site: 'chatgpt', task: 'the HTML' }, { site: 'gemini', task: 'the CSS' }]);
+});
+
+test('the page: work comes to one that is used up too, and a message that was never sent', async () => {
+  const [a, b] = await Promise.all([page('limit-arrive'), page('limit-fresh')]);
+  assert.deepEqual([a.error, b.error], [undefined, undefined]);
+  assert.match(a.offer[0], /^Your ChatGPT limit is used up until .*M\. Claude is used up too, so that leaves Gemini\./);
+  assert.deepEqual(a.offer.slice(1), [['Continue in Gemini', 'Fill it in here anyway', 'Not now'], '']);
+  assert.deepEqual(a.next, [['claude', 'gemini'], 0, true, ['index.html'], 'I made half.']);
+  assert.equal(b.before, '', 'not before you want something');
+  assert.deepEqual(b.next, ['Build a big shop website', true, true]);
 });
 
 test('the page: the assistant says who is next', async () => {

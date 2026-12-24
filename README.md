@@ -1,8 +1,8 @@
 <p align="center"><img src="icons/icon-128.png" width="96" alt=""></p>
 
-<h1 align="center">AI Chat Bridge</h1>
+<h1 align="center">Crosstalk</h1>
 
-<p align="center">ChatGPT, Gemini and Claude can't see each other's chats.<br><b>This free browser extension fixes that.</b></p>
+<p align="center">ChatGPT, Gemini and Claude can't see each other's chats.<br><b>Crosstalk gets them working together. It's a free browser extension.</b></p>
 
 Ask ChatGPT `find my Gemini chat about the budget app` and it finds it. It works in every direction between ChatGPT, Gemini and Claude, and it can move PDFs, pictures and other files between them. Use only two of them? That's fine too.
 
@@ -46,6 +46,8 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 
 **Build something together:** say who does what, for example `Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.` Each AI ends its part with a code like `[[next claude: the CSS]]`, and Mr Octi offers to hand the work to the next AI. You can change what it should do. Click **Hand over**: the next app opens with the task and the files filled in, and you press Enter. It ends at the last AI you name, and that one puts everything together. `ChatGPT -> Gemini -> Claude` works too. If the first AI should finish it, say so: `…then back to ChatGPT`. “You” is the AI you are typing to, so name the others. Nothing is ever sent by itself. To pass on a chat you already have, just say `hand the essay over to Gemini`. Your last messages and the files go along.
 
+**Limit used up?** If an AI stops because your free messages are gone, Mr Octi says so and asks who should finish the work. Click **Continue in Gemini**, for example: the app opens with your request, the files and the last messages filled in, and a note about what is unfinished. You press Enter. You can also say it at the start: `Build a big shop website. If you hit the limit, hand over to Gemini.` He remembers which AIs are used up and only offers the ones that are left. If he does not notice it, click him, choose **Is Claude working?** and then **Let another AI finish this**.
+
 **Tip:** keep one tab of each app open. It's faster, and no extra tabs pop up.
 
 ## If something goes wrong
@@ -59,6 +61,7 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 | Pictures or files are missing | Tick them in the bubble before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. If you ask for a kind of file, such as a PDF, and the chat has none, Mr Octi also looks at the names in your ChatGPT library. |
 | The AI wrote code in the chat, not as a file | Ask for it by kind, such as "get the CSS file from my Gemini chat". The extension turns the code into a file. |
 | A long text is cut off | A message has room for about 16,000 characters, so only the parts that fit your question are sent. Say which part you need, such as "the last question of my ACM assignment chat". If the bubble says **Too long for one message**, tick that chat to attach all of its text as a file. |
+| The next AI does not have all of the unfinished work | Only what the first app saved can be taken along, so the last lines may be missing. At most 10 files fit into one message. The names of the others are in the message, so you can ask for them. |
 | It missed your earliest Gemini chat | Gemini only says when a chat was last used, and lists about 1,000 chats at most. Search for a word from that chat instead. |
 | It finds nothing in Claude | If you have more than one Claude workspace, open the right one in Claude first. It searches the one you used last. |
 | It searched the wrong Google account | Click **Search all my accounts** in the bubble, or click the extension's icon and pick another one |
@@ -69,7 +72,7 @@ Still stuck? [Tell me here](../../issues) what happened.
 
 ## Privacy
 
-There's no server, no tracking and no ads. Your chats aren't saved to your computer. Your settings and your Google account names and emails stay in your browser.
+There's no server, no tracking and no ads. Your chats aren't saved to your computer. Your settings, your Google account names and emails, and when a used up limit is over stay in your browser.
 
 What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Google and Claude by Anthropic.
 

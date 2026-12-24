@@ -25,6 +25,7 @@ for (const layout of ['old', 'new', 'gemini', 'gemini-new', 'claude']) test(`sea
   assert.equal(r.sentWithDraft, 0);
   assert.match(r.sent[0], /COD glitch/);
   assert.ok(!r.sent[0].includes('[['), 'old chat text cannot trigger a search, also with three brackets');
+  assert.match(r.sent[0], /If I later ask for the original file[^]*\[start of old chats\]/);
   assert.equal(r.sent[0].split('[end of old chats]').length, 2, 'old chat text cannot pretend to end early');
   assert.match(r.sent[0], /Today is \d{4}-\d\d-\d\d\.[^]*started 2025-03-04[^]*Note: a note/);
   assert.deepEqual(r.all, ['king of karts glitch', 'glitch', 'a', 'b | b2'], 'a search at the end of a long follow-up runs, and two at once are kept');

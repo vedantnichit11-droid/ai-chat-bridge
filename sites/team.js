@@ -202,8 +202,16 @@ globalThis.__acbTeam ??= (() => {
     return [...done, ...next];
   }
 
+  /** The assistant whose turn it is stopped in the middle: `site` finishes its part, and then the plan goes on. */
+  function rescue({ steps, at }, site, why) {
+    const { task, last } = steps[at];
+    return [...steps.slice(0, at), { ...steps[at], stopped: why }, ...merge([{ site, task, rescue: why, ...(last ? { last } : {}) }, ...steps.slice(at + 1)])];
+  }
+  /** It could not even start, so `site` gets this step instead. */
+  const instead = ({ steps, at }, site) => [...steps.slice(0, at), ...merge([{ ...steps[at], site }, ...steps.slice(at + 1)])];
+
   /** "ChatGPT ✓ → Claude → Gemini → ChatGPT". `at` is the step that is going on. */
-  const line = ({ steps, at }) => steps.map((s, i) => `${NAME[s.site]}${i < at ? ' ✓' : i === at ? ' …' : ''}`).join(' → ');
+  const line = ({ steps, at }) => steps.map((s, i) => `${NAME[s.site]}${i < at ? (s.stopped ? ' (stopped)' : ' ✓') : i === at ? ' …' : ''}`).join(' → ');
 
   // Break up any [[ ]], so an old text can never look like a search command.
   const safe = (s) => String(s).replace(/\[(?=\[)/g, '[ ');
@@ -211,9 +219,13 @@ globalThis.__acbTeam ??= (() => {
 
   const isPicture = (f) => !!(f.picture || f.web) || /^picture\b|\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.name);
   /** The message for the assistant whose turn it is. there: files that this chat already has, so they are not attached again. */
-  function compose({ goal, steps, at, files = [], there = [], note = '' }) {
+  const WHY = { all: 'but my usage limit there ran out before it was finished', pictures: 'but it cannot make more pictures for now', chat: 'but that chat got too long' };
+  function compose({ goal, steps, at, files = [], there = [], note = '', tail = '', more = [] }) {
     const pictures = files.length > 0 && files.every(isPicture);
     const step = steps[at];
+    if (step.fresh) return goal; // nothing was done yet, so it is simply your message
+    const saved = step.rescue; // the one before stopped in the middle
+    const cut = files.filter((f) => f.cut);
     const before = steps.slice(0, at);
     const by = NAME[before.at(-1)?.site] || 'The assistant before you';
     const first = NAME[steps[0].site];
@@ -221,20 +233,26 @@ globalThis.__acbTeam ??= (() => {
     const end = !next && !step.only && !step.last; // does its part, and puts everything together
     return [
       'I am building something with several AI assistants, one after another. Everything you need is in this message, so do not search my other chats.',
-      step.only ? `I worked on this with ${by}, and now I hand it over to you. I asked: “${safe(short(goal, 1500))}”` : `This is what I asked for at the start${/\b(you|your|u)\b/i.test(goal) && steps[0].site !== step.site ? ` (“you” means ${first} there)` : ''}: “${safe(short(goal, 1500))}”`,
-      before.length && !step.only ? `Done so far: ${before.map((s) => `${NAME[s.site]}${s.task ? ` (${safe(s.task)})` : ''}`).join(', ')}.` : '',
-      step.last && pictures ? `Your part now: the last check. ${by} made the attached ${files.length > 1 ? 'pictures. If they are' : 'picture. If it is'} what I asked for, do not make or change any picture: say in one sentence that ${files.length > 1 ? 'they are' : 'it is'} finished. Only if something I asked for is missing, change the attached picture${files.length > 1 ? 's' : ''}.${step.task && !/^put everything together$/i.test(step.task) ? ` ${by} adds: “${safe(step.task)}”` : ''}`
+      saved ? `${by} was working on this, ${WHY[saved] || 'but it was not finished'}. You go on from there. I asked: “${safe(short(goal, 6000))}”`
+        : step.only ? `I worked on this with ${by}, and now I hand it over to you. I asked: “${safe(short(goal, 1500))}”` : `This is what I asked for at the start${/\b(you|your|u)\b/i.test(goal) && steps[0].site !== step.site ? ` (“you” means ${first} there)` : ''}: “${safe(short(goal, 1500))}”`,
+      before.length && !step.only && !(saved && before.length < 2) ? `Done so far: ${before.map((s) => `${NAME[s.site]}${s.task ? ` (${safe(s.task)})` : ''}${s.stopped ? ', not finished' : ''}`).join('; ')}.` : '',
+      saved ? 'First look at the attached files and the last messages: what is done, and what is still missing? Keep what is there and do not start again.' : '',
+      step.last && pictures && !saved ? `Your part now: the last check. ${by} made the attached ${files.length > 1 ? 'pictures. If they are' : 'picture. If it is'} what I asked for, do not make or change any picture: say in one sentence that ${files.length > 1 ? 'they are' : 'it is'} finished. Only if something I asked for is missing, change the attached picture${files.length > 1 ? 's' : ''}.${step.task && !/^put everything together$/i.test(step.task) ? ` ${by} adds: “${safe(step.task)}”` : ''}`
         : step.last ? `Your part now: put everything together. Check that all parts fit, fix what does not, and give me the complete result.${step.task ? ` ${by} adds: “${safe(step.task)}”` : ''}`
+        : saved ? `Your part now: go on exactly where it stopped, and finish ${step.task ? `this: ${safe(step.task)}` : 'everything I asked for'}.`
         : `Your part now: ${step.task ? safe(step.task) : step.only ? 'go on with this work from where it stopped' : 'the most useful next part. Decide what that is from what is already there'}.`,
-      step.last || step.only ? '' : pictures ? `Do only this part, and keep everything else in the picture as it is.${end ? ' You are the last one, so give me the finished picture.' : ''}`
+      step.last || step.only || (saved && pictures) ? '' : pictures ? `Do only this part, and keep everything else in the picture as it is.${end ? ' You are the last one, so give me the finished picture.' : ''}`
         : `${end ? '' : 'Do only this part. '}Keep the names, ids and classes that are already used, and give complete files, not only the changes.${end ? ' You are the last one: after your part, put everything together, check that all parts fit, fix what does not, and give me the complete result with all files.' : ''}`,
       end || step.last ? 'The work ends with you, so do not add a line that passes it on.' : '',
       next ? `When your part is done, end your answer with this line, so that my browser extension can pass the work on. Change the words after the colon to what ${NAME[next.site]} has to know:\n[[next ${next.site}: ${safe(next.last ? 'put everything together' : next.task || 'the next part').replace(/[\]\n]/g, ' ')}]]` : '',
       files.length ? `Attached files so far: ${files.map((f) => `${safe(f.name)}${NAME[f.by] ? ` (from ${NAME[f.by]})` : ''}`).join(', ')}` : '',
+      cut.length ? `${cut.map((f) => safe(f.name)).join(', ')} ${cut.length > 1 ? 'break' : 'breaks'} off in the middle. Give me the complete ${cut.length > 1 ? 'files' : 'file'}.` : '',
+      more.length ? `These files did not fit into this message, so ask me if you need them: ${more.map(safe).join(', ')}` : '',
       there.length ? `Already in this chat: ${there.map((f) => safe(f.name)).join(', ')}` : '',
-      note ? `${step.only ? `The last messages of my chat with ${by}` : `What ${by} said last`}, for reference:\n[start]\n${safe(note).replace(/\[(?=(?:start|end)\])/gi, '[ ')}\n[end]` : '',
+      tail ? `The answer of ${by} broke off here:\n[start]\n${safe(tail).replace(/\[(?=(?:start|end)\])/gi, '[ ')}\n[end]` : '',
+      note ? `${step.only || saved ? `The last messages of my chat with ${by}` : `What ${by} said last`}, for reference:\n[start]\n${safe(note).replace(/\[(?=(?:start|end)\])/gi, '[ ')}\n[end]` : '',
     ].filter(Boolean).join('\n');
   }
 
-  return { plan, codes, follow, line, compose, isPicture, MARK, NAME };
+  return { plan, codes, follow, rescue, instead, line, compose, isPicture, MARK, NAME };
 })();

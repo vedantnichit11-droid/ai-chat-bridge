@@ -8,7 +8,7 @@
 <pre id="out">PENDING</pre>
 <script>
 // Handing work from one assistant to the next, on a made-up page. Used by team.test.js.
-// #start: the chat where it begins. #arrive: a new chat that gets work. #back: the first chat, for the last step. #code: the assistant says who is next. #offer and #filled are to look at.
+// #start: the chat where it begins. #arrive: a new chat that gets work. #back: the first chat, for the last step. #code: the assistant says who is next. #limit…: the limit is used up. #offer, #filled and #limit-look are to look at.
 const scene = location.hash.slice(1);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
@@ -19,10 +19,12 @@ const roots = [];
 const heard = []; // what listens to the background
 let answerNext = { ok: true };
 let work = null;
+const saved = {}; // the settings
+const banner = (text) => { document.getElementById('banner')?.remove(); if (text) { const b = Object.assign(document.createElement('div'), { id: 'banner' }); b.innerHTML = '<span></span> <button>Upgrade</button>'; b.firstChild.textContent = text; composer.before(b); } };
 const attach = Element.prototype.attachShadow;
 Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
 window.chrome = {
-  storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+  storage: { local: { get: async () => structuredClone(saved), set: async (o) => { if (o.limits) saved.limits = structuredClone(o.limits); } }, onChanged: { addListener() {} } },
   runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener(f) { heard.push(f); } },
     sendMessage: async (m) => { messages.push(structuredClone(m)); return m.type === 'team-next' ? answerNext : m.type === 'team-take' ? work : null; },
     connect: () => { messages.push({ type: 'port' }); return { onDisconnect: { addListener() {} }, onMessage: { addListener() {} }, disconnect() {}, postMessage() {} }; } },
@@ -76,9 +78,16 @@ const LATE = ['late', 'own'].includes(scene); // the message box is not the usua
 if (LATE) { composer.removeAttribute('id'); composer.hidden = true; }
 if (['arrive', 'filled', 'mixed', 'drop'].includes(scene) || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
 if (scene === 'back') { say('user', GOAL); say('assistant', 'Here is the HTML.'); work = { goal: GOAL, steps, at: 2, files: [file('index.html'), file('style.css')], note: '', chats: {}, path: location.pathname, sent: false }; }
-const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop'].includes(scene) && !LATE && /team\.html/.test(path) };
+if (scene === 'limit-arrive') {
+  work = { goal: 'a big shop', steps: [{ site: 'claude', task: '', stopped: 'all' }, { site: 'chatgpt', task: '', rescue: 'all' }], at: 1, files: [file('index.html')], note: 'I made half.', chats: { claude: '/chat/1' }, sent: false };
+  saved.limits = { claude: { until: Date.now() + 9e6, sure: false } };
+  banner('You’ve reached your limit. Try again in 2 hours.');
+}
+if (scene === 'limit-old') { say('user', 'build a shop'); say('assistant', 'Here it is.'); banner('You’ve hit your limit · resets in 2 hours'); }
+const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop', 'limit-arrive', 'limit-fresh'].includes(scene) && !LATE && /team\.html/.test(path) };
 </script>
 <script src="../sites/buddy.js"></script>
+<script src="../sites/limit.js"></script>
 <script src="../sites/team.js"></script>
 <script src="../sites/bridge.js"></script>
 <script>
@@ -179,6 +188,104 @@ else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude'
     say('assistant', 'Here is the page of Sunny. [[next claude: yellow CSS]]');
     await until(() => text());
     r.goesOn = [text(), bubble.querySelector('input').value];
+  } else if (scene === 'limit-look') {
+    await ask('Build a big shop website');
+    say('assistant', 'Here is index.html: <!DOCTYPE html>');
+    banner('You’ve hit your limit · resets in 2 hours');
+    return;
+  } else if (scene === 'limit') {
+    // It stops in the middle, and you did not say who should go on.
+    await ask('Build a big shop website');
+    stop.hidden = false;
+    const reply = say('assistant', 'Here is index.html: <!DOCTYPE html>');
+    await wait(3000);
+    banner('You’ve hit the Free plan limit. Responses will use another model until your limit resets in 2 hours.');
+    stop.hidden = true;
+    await wait(5000);
+    r.soft = [text(), saved.limits ?? null]; // it can go on
+    banner('You’ve hit your limit · resets in 2 hours');
+    await until(() => text());
+    r.offer = [text(), buttons(), !!saved.limits.chatgpt];
+    button('Not now').click();
+    await wait(5000);
+    r.notNow = text();
+    click();
+    r.menu = buttons().includes('Let another AI finish this');
+    button('Let another AI').click();
+    await until(() => /Which/.test(text()));
+    answerNext = { error: 'It is down.' };
+    button('Continue in Claude').click();
+    await until(() => /down/.test(text()));
+    answerNext = { ok: true };
+    button('Try again').click();
+    await until(() => of('team-next').length === 2 && !text());
+    const [a, b] = of('team-next');
+    r.next = [b.team, b.pass ?? false, JSON.stringify(a.team) === JSON.stringify(b.team)];
+    await wait(5000);
+    r.quiet = text();
+    // It answers again, so the limit is over.
+    banner('');
+    await ask('thanks');
+    say('assistant', 'You are welcome.');
+    await until(() => !saved.limits.chatgpt);
+    r.back = saved.limits;
+  } else if (scene === 'limit-asked') {
+    const run = async (question, limits) => {
+      banner('');
+      saved.limits = limits;
+      await ask(question);
+      banner('You’ve hit your limit'); // before the first word
+      await until(() => text());
+      const seen = [text(), buttons()];
+      if (/^(Fourth|Fifth)/.test(question)) return seen;
+      button('Not now').click();
+      await wait(500);
+      return seen;
+    };
+    const later = { until: Date.now() + 9e6 };
+    r.asked = await run('Build a big shop. If you hit the limit, hand over to Gemini.', {});
+    r.plans = of('team-keep').length;
+    r.left = await run('Second: a big shop. If you hit the limit, hand over to Gemini.', { gemini: later });
+    r.none = await run('Third: a big shop.', { gemini: later, claude: { until: later.until - 5e6, sure: true } });
+    r.two = await run('Fourth: You do the HTML, let Claude do the CSS. If the limit runs out let Gemini go on.', {});
+    button('Continue in Gemini').click();
+    await until(() => of('team-next').length);
+    r.steps = [of('team-next')[0].team.steps, of('team-next')[0].team.goal];
+    await until(() => !text());
+    // The next one in the plan is used up.
+    banner('');
+    saved.limits = { claude: later };
+    await ask('Fifth: You do the HTML, let Claude do the CSS.');
+    say('assistant', 'Here is the HTML.');
+    await until(() => text());
+    r.plan = [text(), buttons()];
+    button('Give it to Gemini instead').click();
+    await until(() => of('team-next').length === 2);
+    r.instead = of('team-next')[1].team.steps;
+  } else if (scene === 'limit-arrive') {
+    await until(() => /used up/.test(text()));
+    r.offer = [text(), buttons(), composer.textContent];
+    button('Continue in Gemini').click();
+    await until(() => of('team-next').length);
+    const { team, pass } = of('team-next')[0];
+    r.next = [team.steps.map((s) => s.site), team.at, pass, team.files.map((f) => f.name), team.note];
+  } else if (scene === 'limit-fresh') {
+    // A new chat: your message does not even get sent.
+    banner('You’ve hit your limit');
+    await wait(4000);
+    r.before = text();
+    composer.textContent = 'Build a big shop website';
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await until(() => text());
+    button('Continue in Gemini').click();
+    await until(() => of('team-next').length);
+    const { team, pass } = of('team-next')[0];
+    r.next = [team.goal, team.steps[1].fresh, pass];
+  } else if (scene === 'limit-old') {
+    await wait(6000);
+    r.old = text();
+    click();
+    r.menu = buttons().includes('Let another AI finish this');
   } else if (scene === 'code') {
     say('user', 'fix my page');
     say('assistant', 'Shall I use Claude for the CSS?');

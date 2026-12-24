@@ -58,6 +58,30 @@ const chat = (n, title, day, more = {}) => ({ id: id(n), title, url: `https://ge
 const page = (n, text, more = {}) => ({ url: `https://gemini.google.com/app/${n}`, turns: [{ role: 'You', text }], next: null, ...more });
 const count = (method) => calls.filter(([m]) => m === method).length;
 
+test('a chat that is only about pasted old chats still has the answer', async () => {
+  const answer = 'Q1 (i) The RREF of A is the identity matrix. '.repeat(12);
+  const pasted = (n, said = answer) => page(n, '', { turns: [{ role: 'You', text: 'solve my acm assignment' }, { role: 'Gemini', text: '[[chatgpt: acm assignment]]' },
+    { role: 'You', text: 'Results from my ChatGPT chats for “acm assignment”\nPASTED OLD TEXT' }, { role: 'Gemini', text: said }] });
+  const old = chat(1, 'Old ACM assignment answers', 5);
+  site = { search: async () => [old], read: async (n) => pasted(n) };
+  let r = await ask('acm assignment');
+  assert.deepEqual([r.chats.map((c) => [c.title, c.strong]), r.others], [[['Old ACM assignment answers', true]], []]);
+  assert.match(r.chats[0].excerpt, /solve my acm assignment[^]*The RREF of A/);
+  assert.doesNotMatch(r.chats[0].excerpt, /PASTED OLD TEXT|\[\[/);
+  // The original goes first, and the copy is only mentioned.
+  site = { search: async () => [old, chat(2, 'ACM assignment questions', 4)], read: async (n) => (n === id(1) ? pasted(n) : page(n, 'the acm assignment: Q1 reduce the matrices')) };
+  r = await ask('acm assignment');
+  assert.deepEqual([r.chats.map((c) => c.title), r.others.map((c) => c.title)], [['ACM assignment questions'], ['Old ACM assignment answers']]);
+  // An answer that says nothing was found is not worth showing.
+  site = { search: async () => [old], read: async (n) => pasted(n, 'I found nothing about that.') };
+  assert.deepEqual((await ask('acm assignment')).chats, []);
+  // A chat that did not open is not "nothing found".
+  site = { search: async () => [old, chat(3, 'my acm notes', 3)], read: async (n) => (n === id(1) ? page(n, '', { turns: [] }) : page(n, 'something about acm')) };
+  r = await ask('acm assignment', { source: 'chatgpt' }); // Gemini would try its pages first
+  assert.equal(r.type, 'done', JSON.stringify(r));
+  assert.deepEqual(r.others.map((c) => c.title), ['Old ACM assignment answers (could not be read)']);
+});
+
 test('ways to ask for the earliest and latest chats', () => {
   const same = (list, expected) => list.forEach((q) => {
     const [t] = parseTasks(q);

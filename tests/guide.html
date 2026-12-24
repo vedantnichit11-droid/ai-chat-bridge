@@ -55,6 +55,7 @@ const send = () => { const text = composer.textContent; composer.textContent = '
 document.querySelector('#surface button').addEventListener('click', send);
 </script>
 <script src="../sites/buddy.js"></script>
+<script src="../sites/limit.js"></script>
 <script src="../sites/team.js"></script>
 <script src="../sites/guide.js"></script>
 <script src="../sites/bridge.js"></script>
@@ -88,6 +89,18 @@ document.write(`<script src="../sites/${{ chatgpt: 'chatgpt', gemini: 'gemini-as
       saved.setup[OTHER] = { state: 'skipped' }; // you don't use that one
       click(); click(); await wait(300); click(); click();
       r.other = all().filter((b) => b.includes(Guide.NAME[OTHER])).length;
+      // Work can also be passed on if the notice about a limit was not understood. Not in an empty chat.
+      await press('Is ');
+      await shows('knows how');
+      r.empty = all().includes('Let another AI finish this');
+      await press('Close');
+      say('user', 'build a shop');
+      say('assistant', 'Here is half');
+      click();
+      await press('Is ');
+      await press('Let another AI finish this');
+      await shows('can go on');
+      r.finish = all();
       document.getElementById('out').textContent = JSON.stringify(r);
       return;
     }
