@@ -27,7 +27,16 @@ ChatGPT opens, and **Mr Octi**, a little purple octopus, says hello in the corne
 
 ## Use
 
-Just ask, and say the other app's name:
+**Start your message with "Mr Octi"**, and he does it himself, before the AI even sees it:
+
+- `Mr Octi, get my logo from Gemini`
+- `Mr Octi, send this chat to Claude`
+- `Mr Octi, make a bakery website. You do the HTML, Claude the CSS.`
+- `Mr Octi, if you hit the limit, go on with Gemini`
+
+He understands plain English and typos. If he isn't sure what you mean, he asks. If your message is only for the AI, it goes there as usual.
+
+You can also just ask the AI and say the other app's name:
 
 - In ChatGPT: `what was I working on in Gemini?`
 - In ChatGPT: `get the biology PDF from my Gemini chat`
@@ -55,6 +64,7 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 | Problem | Fix |
 |---|---|
 | Nothing happens | Refresh the page and ask again |
+| Mr Octi misunderstood you | Say it in a short sentence with the app's name, such as `Mr Octi, send this chat to Claude`. He understands English best. |
 | The AI says it can't see your other chats | Click Mr Octi, then **Is ChatGPT working?** (or Gemini, or Claude). He tells you what is wrong and helps you fix it. |
 | It found the wrong chat | Click **Not the right chat?** in the bubble and type words that are really in that chat, or part of the file name |
 | The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", Mr Octi offers to search it. |
@@ -72,7 +82,7 @@ Still stuck? [Tell me here](../../issues) what happened.
 
 ## Privacy
 
-There's no server, no tracking and no ads. Your chats aren't saved to your computer. Your settings, your Google account names and emails, and when a used up limit is over stay in your browser.
+There's no server, no tracking and no ads. Mr Octi understands you with a tiny language model (0.3 MB) that runs inside the extension, so your messages to him don't leave your computer until he does what you asked. Your chats aren't saved to your computer. Your settings, your Google account names and emails, and when a used up limit is over stay in your browser.
 
 What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Google and Claude by Anthropic.
 
@@ -89,8 +99,10 @@ Plain JavaScript, no dependencies. Run the tests with `npm test` (Node.js 22.2+ 
 
 - `sites/`: everything that depends on the three websites. Look here first if something breaks.
 - `sites/guide.js`: Mr Octi's setup and checks, with the text each AI gets.
+- `sites/octi.js`: catches messages to Mr Octi and does what they say. `lib/understand.js` and `lib/brain.js` read them with the small model in `lib/model.bin`.
 - `sites/team.js` and `lib/team.js`: hand work from one AI to the next.
 - `lib/`: picks what to search for and which chats fit best.
+- `lib/trash.js`: trash management. It leaves out what does not belong to the question. `node tests/trash.test.js show` measures how well.
 - `background.js`: runs the searches.
 
 It uses the same requests the websites make, with your own login. Login tokens only go to the site they belong to and are never saved. If Gemini's requests change, it reads the normal pages in a background tab instead.

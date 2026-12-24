@@ -12,10 +12,10 @@ test('the octopus and its speech bubble', async () => {
   assert.deepEqual(r.closed, [false, false], 'a second click closes it');
   assert.deepEqual([r.opened40, r.repeats, r.kinds], [true, 0, 10], 'it opens every time, never with one from last time, and all of them come up');
   assert.deepEqual(r.back, [true, true, 3], 'Back shows them again');
-  assert.deepEqual(r.prompt, ['Get the files from my latest Claude chat.', false, 0, 0], 'only filled in: you press Send');
-  assert.equal(r.draft[0], 'Get the files from my latest Claude chat.', 'what you typed is never changed');
+  assert.deepEqual(r.prompt, ['Mr Octi, get the files from my latest Claude chat.', false, 0, 0], 'only filled in: you press Send');
+  assert.equal(r.draft[0], 'Mr Octi, get the files from my latest Claude chat.', 'what you typed is never changed');
   assert.match(r.draft[1], /already has text/);
-  assert.match(r.find, /^Find my Claude chat about\s?$/);
+  assert.match(r.find, /^Mr Octi, find my Claude chat about\s?$/);
   assert.deepEqual(r.tucked, [false, 'search'], 'news does not bring it back');
   assert.deepEqual([r.untucked[0], r.untucked[1].startsWith('Reading 2 of 4')], [true, true], 'a click does');
   assert.deepEqual(r.results, [true, true, 'found'], 'and so do results');

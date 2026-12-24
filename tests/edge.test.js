@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { asksTaste, matchedWords, placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType } from '../lib/text.js';
+import { asksTaste, matchedWords, placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, amountOf, aboutTime, resultType } from '../lib/text.js';
 import { takeDates, timeFit } from '../lib/dates.js';
 import { pick, shares, codeFiles, toExchanges } from '../lib/find.js';
 import { codeIn } from '../lib/code.js';
@@ -602,22 +602,82 @@ test('many ways to ask for a new ZIP, and for one that exists', () => {
   assert.equal(resultType('get my site from gemini and make images bigger'), '');
 });
 
-test('small pictures for the box: one that fails is skipped, and a limit stops the rest', async () => {
+test('"3 random images" are pictures from any chat, not a search for the word "random"', async () => {
+  const kind = (q, m) => { const type = fileType(q, m); const t = aboutTime(parseTasks(q)[0], type); return [t.mode, t.any || false, t.words.join(' '), amountOf(q, m, type)?.n ?? 0]; };
+  for (const [q, want] of Object.entries({ '3 random images': ['recent', true, '', 3], 'some images': ['recent', true, '', 3], 'a random image': ['recent', true, '', 1], 'a couple of images': ['recent', true, '', 2],
+    'all the images': ['recent', true, '', 0], 'my last 3 images': ['recent', false, '', 3], '2 random pdfs': ['recent', true, '', 2], 'latest image': ['recent', false, '', 0], '5 photos from yesterday': ['recent', false, '', 5],
+    'random photos of cats': ['search', false, 'photos cats', 3], '3 images of cats': ['search', false, 'images cats', 3], 'the doomsday image': ['search', false, 'doomsday image', 0],
+    'iphone 15 photos': ['search', false, 'iphone 15 photos', 0], 'random forest pdf': ['search', false, 'random forest pdf', 0] })) assert.deepEqual(kind(q), want, q);
+  assert.deepEqual(amountOf('random images', 'can you get me 5 random images from gemini', 'picture'), { n: 5, random: true });
+  assert.equal(amountOf('logo image', 'get the logo image from gemini and make 3 images', 'picture'), null, 'those are for later');
+
+  const picture = (n) => ({ name: 'picture', url: `https://lh3.googleusercontent.com/${n}`, picture: true });
+  const read = [];
+  site = { search: async () => { throw new Error('nothing to search for'); }, recent: async () => [chat(1, 'Maths help', 9), chat(2, 'Poem', 8), chat(3, 'Shop', 7), chat(4, 'Essay', 6), chat(5, 'Recipe', 5), chat(6, 'Cricket Image Generation', 4), chat(7, 'Logo picture', 3)],
+    read: async (n) => { read.push(n); return page(n, 'hello', n === id(6) || n === id(7) ? { turns: [{ role: 'You', text: 'draw', files: [] }, { role: 'Gemini', text: 'here', files: [picture(n), picture(`${n}b`)] }] } : {}); } };
+  const r = await ask('3 random images', { message: 'mr octi can you get me 3 random images from gemini' });
+  assert.equal(r.type, 'done', r.text);
+  assert.deepEqual(r.chats.map((c) => [c.title, c.files.length]), [['Cricket Image Generation', 2], ['Logo picture', 2]]);
+  assert.deepEqual([r.amount, r.fileType, r.several], [{ n: 3, random: true }, 'picture', true]);
+  assert.ok(read.length <= 5, 'no more chats than before');
+});
+
+test('ChatGPT and Claude: chats that were deleted do not end the search', async () => {
+  for (const source of ['chatgpt', 'claude']) {
+    site = { search: async () => [1, 2, 3].map((n) => chat(n, 'Doomsday movie', 5)),
+      read: async (n) => (n === id(3) ? page(n, 'the doomsday movie comes out in december') : error('http_404')) };
+    const r = await ask('doomsday movie', { source });
+    assert.equal(r.type, 'done', r.text);
+    assert.deepEqual([r.chats.map((c) => c.strong), r.others], [[true], []], source);
+  }
+});
+
+test('small pictures for the box: made small where they are, several at a time, and one that fails is skipped', async () => {
   const asked = [];
-  const { shrink } = globalThis.__acbDownload;
-  globalThis.__acbDownload.shrink = async (parts, type) => `${type}:${parts.join('')}`;
-  site = { fileOpen: async (f) => { asked.push([f.id, f.small]); if (f.id === 'gone') error('file_gone'); if (f.id === 'limit') error('rate_limit'); return { key: f.id, parts: 2, type: 'image/png' }; }, filePart: async (key, n) => key + n, fileClose: async () => {} };
+  let now = 0;
+  let most = 0;
+  const preview = async (f) => {
+    asked.push(f.id);
+    most = Math.max(most, ++now);
+    await new Promise((r) => setTimeout(r, 20));
+    now--;
+    if (f.id === 'gone') error('file_gone');
+    if (f.id.startsWith('limit')) error('rate_limit');
+    return `small ${f.id}`;
+  };
+  site = { filePreview: preview };
+  const { filePreview } = globalThis.__acbDownload;
+  globalThis.__acbDownload.filePreview = preview;
   const get = (...files) => new Promise((resolve) => {
     const port = open('previews');
-    port.got = (m) => { if (m.type === 'end') resolve(port.sent.slice(0, -1)); };
+    port.got = (m) => { if (m.type === 'end') resolve(Object.fromEntries(port.sent.slice(0, -1).map((p) => [p.i, p.data]))); };
     port.say({ files: files.map((f) => ({ from: 'chatgpt', ...f })) });
   });
   try {
-    assert.deepEqual(await get({ id: 'a' }, { id: 'gone' }, { id: 'huge', size: 5e7 }, { id: 'b' }), [{ type: 'preview', i: 0, data: 'image/png:a0a1' }, { type: 'preview', i: 3, data: 'image/png:b0b1' }]);
-    assert.deepEqual(asked, [['a', true], ['gone', true], ['b', true]], 'very large pictures are not loaded');
-    assert.deepEqual(await get({ id: 'limit' }, { id: 'c' }), []);
-    assert.equal(asked.length, 4);
-  } finally { globalThis.__acbDownload.shrink = shrink; }
+    assert.deepEqual(await get({ id: 'a' }, { id: 'gone' }, { id: 'huge', size: 5e7 }, { id: 'b' }), { 0: 'small a', 3: 'small b' });
+    assert.deepEqual(asked, ['a', 'gone', 'b'], 'very large pictures are not loaded');
+    assert.equal(most, 2, 'two at a time from ChatGPT');
+    asked.length = 0;
+    assert.deepEqual(await get({ id: 'limit1' }, { id: 'limit2' }, { id: 'c' }, { id: 'd', from: 'gemini' }, { id: 'e', web: 'https://images.openai.com/x' }), { 3: 'small d', 4: 'small e' });
+    assert.ok(!asked.includes('c'), 'a limit stops that site, and only that one');
+  } finally { globalThis.__acbDownload.filePreview = filePreview; }
+});
+
+test('a Gemini picture: the small version is asked for, and after a timeout the next address is tried', async () => {
+  const { filePreview } = globalThis.__acbDownload;
+  const [oldFetch, oldSmall] = [globalThis.fetch, globalThis.__acbFiles.small];
+  const asked = [];
+  globalThis.__acbFiles.small = async (blob) => `${blob.type} ${blob.size}`;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    if (asked.length === 1) throw new DOMException('signal timed out', 'TimeoutError'); // its code is a number
+    return new Response('abc', { headers: { 'content-type': 'image/png' } });
+  };
+  try {
+    const url = 'https://lh3.googleusercontent.com/gg/abc=s1024-rj';
+    assert.equal(await filePreview({ url, name: 'picture', picture: true }), 'image/png 3');
+    assert.deepEqual(asked, ['https://lh3.googleusercontent.com/gg/abc=s160', url]);
+  } finally { globalThis.fetch = oldFetch; globalThis.__acbFiles.small = oldSmall; }
 });
 
 test('working on a website needs its files, also if you do not say "file"', async () => {

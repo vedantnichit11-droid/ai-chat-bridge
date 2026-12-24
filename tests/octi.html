@@ -1,0 +1,320 @@
+<!doctype html>
+<meta charset="utf-8">
+<body>
+<main><div id="log"></div></main>
+<div id="prompt-textarea" contenteditable="true"></div>
+<button data-testid="send-button">Send</button>
+<button data-testid="stop-button" hidden>Stop</button>
+<pre id="out">PENDING</pre>
+<script>
+// "Mr Octi, …" on a made-up page of ChatGPT, or with #gemini on one like Gemini's new page. Used by octi.test.js.
+// What the model understands is given here in FOUND. octi.test.js checks that the real model says the same.
+const FOUND = {
+  'mr octi get my logo from gemini': { asks: [{ word: 'gemini', query: 'my logo' }] },
+  'mr octi get my logo from gemini and then send it to claude to write a slogan': { asks: [{ word: 'gemini', query: 'my logo' }], steps: [{ site: 'claude', task: 'write a slogan' }], now: true },
+  'mr octi can you forward this chat to claude': { steps: [{ site: 'claude', task: '' }], now: true },
+  'mr octi let claude write a poem about cats': { steps: [{ site: 'claude', task: 'write a poem about cats' }], now: true },
+  'Mr Octi, make a bakery website. You do the HTML, Claude the CSS.': { steps: [{ site: 'claude', task: 'the CSS' }], mine: 'the HTML' },
+  'mr octi, if you hit the limit go on with claude': { backup: ['claude'] },
+  'mr octi time for claude to shine': {},
+  'mr octi dont touch gemini': {},
+  'mr octi get my logo from chatgpt': { asks: [{ word: 'chatgpt', query: 'my logo' }] },
+  'mr octi write a poem about the sea': {},
+  'claude should polish the wording of this next': { steps: [{ site: 'claude', task: 'polish the wording of this' }], now: true },
+  'continue this in claude': { steps: [{ site: 'claude', task: '' }], now: true },
+  'look for my old bee essay, it was gemini': { asks: [{ word: 'gemini', query: 'my old bee essay' }] },
+};
+const scene = location.hash.slice(1);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (ready) => { for (let i = 0; i < 300 && !ready(); i++) await wait(100); };
+const composer = document.querySelector('[contenteditable]');
+const [sendButton, stop] = document.querySelectorAll('button');
+const messages = [];
+const sent = []; // what the assistant got
+const roots = [];
+const ports = [];
+const saved = {};
+let brain = true; // false: the model does not work
+const attach = Element.prototype.attachShadow;
+Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
+window.chrome = {
+  storage: { local: { get: async () => structuredClone(saved), set: async (o) => { Object.assign(saved, structuredClone(o)); } }, onChanged: { addListener() {} } },
+  runtime: { getManifest: () => ({ version: 'test' }), onMessage: { addListener() {} },
+    sendMessage: async (m) => {
+      messages.push(structuredClone(m));
+      if (m.type === 'team-next') return { ok: true };
+      if (m.type !== 'understand' || !brain) return null;
+      return { asks: [], steps: [], now: false, mine: '', backup: [], sure: 0.99, ...FOUND[m.text] };
+    },
+    connect: () => {
+      const port = { onDisconnect: { addListener() {} }, disconnect() {}, onMessage: { addListener(f) { port.hear = f; } }, postMessage(m) { port.asked = m; } };
+      ports.push(port);
+      return port;
+    } },
+};
+function say(who, text) {
+  const turn = document.createElement('div');
+  turn.dataset.messageAuthorRole = who;
+  turn.textContent = text;
+  document.getElementById('log').append(turn);
+  return turn;
+}
+function send() {
+  const text = composer.innerText.trim();
+  if (!text) return;
+  sent.push(text);
+  say('user', text);
+  composer.textContent = '';
+}
+// Like the real pages: the editor listens to Enter itself, and React listens at the top of the page.
+composer.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+sendButton.addEventListener('click', send);
+if (scene === 'gemini') { // typed text loses everything after its first line, and pasted text appears a moment later
+  composer.dataset.lexicalEditor = 'true';
+  const put = (text) => setTimeout(() => composer.replaceChildren(...text.split('\n').map((t) => Object.assign(document.createElement('p'), { textContent: t }))), 20);
+  composer.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertText' && e.data) { e.preventDefault(); put(e.data.split('\n')[0]); } });
+  composer.addEventListener('paste', (e) => { e.preventDefault(); put(e.clipboardData.getData('text/plain')); });
+}
+</script>
+<script src="../sites/buddy.js"></script>
+<script src="../sites/limit.js"></script>
+<script src="../sites/team.js"></script>
+<script src="../sites/names.js"></script>
+<script src="../sites/octi.js"></script>
+<script src="../sites/bridge.js"></script>
+<script>
+__acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, inChat: { test: () => true }, SEL: {
+  reply: '[data-message-author-role="assistant"]', user: '[data-message-author-role="user"]', line: 'main p',
+  composer: '#prompt-textarea', send: 'button[data-testid="send-button"]' } });
+</script>
+<script>
+(async () => {
+  const r = {};
+  const [, bubble] = roots;
+  const text = () => (bubble.host.isConnected ? bubble.querySelector('section').textContent : '');
+  const buttons = () => (bubble.host.isConnected ? [...bubble.querySelectorAll('button')].map((b) => b.textContent) : []);
+  const press = (name) => [...bubble.querySelectorAll('button')].find((b) => b.textContent.startsWith(name)).click();
+  const type = (t) => { composer.replaceChildren(...t.split('\n').map((line) => Object.assign(document.createElement('p'), { textContent: line }))); };
+  const enter = () => composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  const of = (kind) => messages.filter((m) => m.type === kind);
+  const box = () => composer.textContent;
+  const clean = async () => { if (buttons().includes('Close')) press('Close'); composer.textContent = ''; await wait(400); };
+  await wait(500);
+
+  if (scene === 'gemini') { // the part for this AI has two lines
+    type('Mr Octi, make a bakery website. You do the HTML, Claude the CSS.');
+    enter();
+    await until(() => text());
+    r.own = [composer.innerText.trim().split(/\n+/).length, sent.length, text()];
+    document.getElementById('out').textContent = JSON.stringify(r);
+    return;
+  }
+
+  if (scene === 'search') {
+    // Enter goes to him and not to ChatGPT. What you typed stays until the results are there.
+    type('mr octi get my logo from gemini');
+    enter();
+    enter(); // twice, because you are in a hurry
+    await until(() => ports.length);
+    await wait(300);
+    r.search = [sent.length, ports.length, ports[0].asked.asks, ports[0].asked.message, box(), text()];
+    ports[0].hear({ type: 'done', chats: [{ title: 'Logo ideas', url: 'https://gemini.google.com/app/1', strong: true, excerpt: 'You: draw a logo', files: [], words: ['logo'] }], others: [], missing: [], failed: [], notes: [] });
+    await until(() => buttons().includes('Send to ChatGPT'));
+    press('Send to ChatGPT');
+    await until(() => sent.length);
+    r.results = [sent.length, sent[0].split('\n')[0], /what I asked: “get my logo from gemini”/.test(sent[0]), box()];
+    say('assistant', 'Here is your logo.');
+    await wait(6000);
+    r.after = [text(), of('team-keep').length];
+
+    // The Send button is the same. Here the result goes on to Claude after the answer.
+    type('mr octi get my logo from gemini and then send it to claude to write a slogan');
+    sendButton.click();
+    await until(() => ports.length === 2);
+    ports[1].hear({ type: 'done', chats: [{ title: 'Logo ideas', url: 'https://gemini.google.com/app/1', strong: true, excerpt: 'You: draw a logo', files: [], words: ['logo'] }], others: [], missing: [], failed: [], notes: [] });
+    await until(() => buttons().includes('Send to ChatGPT'));
+    press('Send to ChatGPT');
+    await until(() => sent.length === 2);
+    await wait(700);
+    say('assistant', 'This is the logo.');
+    await until(() => buttons().includes('Hand over to Claude'));
+    r.chain = [text(), bubble.querySelector('input').value];
+
+    // Another chat of the AI you are in.
+    type('mr octi get my logo from chatgpt');
+    enter();
+    await until(() => ports.length === 3);
+    r.own = [ports[2].asked.asks, ports[2].asked.skip, text()];
+  } else if (scene === 'give') {
+    // Nothing is here yet, so Claude only gets its task.
+    type('mr octi let claude write a poem about cats');
+    enter();
+    await until(() => of('team-next').length);
+    r.task = [of('team-next')[0].team.goal, of('team-next')[0].team.steps, of('team-next')[0].pass, box(), sent.length];
+    await wait(500);
+    type('mr octi can you forward this chat to claude');
+    enter();
+    await until(() => text());
+    r.empty = [text(), of('team-next').length];
+    await clean();
+
+    // This chat goes over right away, without another click.
+    say('user', 'write an essay about bees');
+    say('assistant', 'Bees are great.');
+    await wait(700);
+    type('mr octi can you forward this chat to claude');
+    enter();
+    await until(() => of('team-next').length === 2);
+    const { team, path } = of('team-next')[1];
+    r.give = [team.goal, team.steps, path === location.pathname, box(), sent.length];
+    await wait(6000);
+    r.quiet = text();
+
+    // Your part first
+    type('Mr Octi, make a bakery website. You do the HTML, Claude the CSS.');
+    enter();
+    await until(() => text());
+    r.own = [box(), text(), sent.length];
+    enter(); // you send it
+    await wait(700);
+    r.sent = [sent.length, text(), of('team-keep').at(-1).team.goal, of('team-keep').at(-1).team.steps];
+    say('assistant', '<h1>Bakery</h1>');
+    await until(() => text());
+    r.offer = [text(), bubble.querySelector('input').value, buttons()];
+    press('Not now');
+
+    // You go to another chat before you press Enter: the plan was not for that one.
+    type('Mr Octi, make a bakery website. You do the HTML, Claude the CSS.');
+    enter();
+    await until(() => text());
+    const plans = of('team-keep').length;
+    document.getElementById('log').replaceChildren();
+    say('user', 'another chat');
+    say('assistant', 'Yes?');
+    await wait(700);
+    type('tell me a joke');
+    enter();
+    await wait(700);
+    r.other = of('team-keep').length - plans;
+  } else if (scene === 'talk') {
+    say('user', 'hello');
+    say('assistant', 'Hi!');
+    await wait(500);
+    type('mr octi hello');
+    enter();
+    await until(() => text());
+    r.hello = [text(), box(), sent.length];
+    await clean();
+    type('mr octi, if you hit the limit go on with claude');
+    enter();
+    await until(() => text());
+    r.backup = [text(), box(), sent.length];
+    await clean();
+    // Not clear, so he asks.
+    type('mr octi time for claude to shine');
+    enter();
+    await until(() => text());
+    r.unsure = [text(), buttons(), sent.length];
+    press('Hand this chat to Claude');
+    await until(() => of('team-next').length);
+    r.chosen = [of('team-next')[0].team.steps, box()];
+    await wait(500);
+    type('mr octi dont touch gemini');
+    enter();
+    await until(() => text());
+    r.dont = [text(), sent.length];
+    await clean();
+    // Something that only you can know: it may be in the other chats.
+    r.look = [];
+    for (const t of ['mr octi where is my friend arjun?', 'mr octi find what arjun loves to eat', 'mr octi what did we decide about the logo?']) {
+      type(t);
+      enter();
+      await until(() => /Should I look/.test(text()));
+      r.look.push(bubble.querySelector('input')?.value);
+      r.lookText = [text(), buttons(), sent.length];
+      if (r.look.length < 3) await clean();
+    }
+    press('Search Gemini and Claude');
+    await until(() => ports.length);
+    await wait(200);
+    r.looks = [ports[0].asked.asks, ports[0].asked.message];
+    press('Cancel');
+    ports.length = 0;
+    composer.textContent = '';
+    await wait(300);
+    // Nothing for him, so ChatGPT gets it, once and by itself.
+    type('mr octi write a poem about the sea');
+    enter();
+    await until(() => sent.length);
+    await wait(3000);
+    r.passed = [[...sent], box(), text()];
+    say('assistant', 'The sea is blue.');
+    for (const t of ['mr octi do you know my friend arjun is in Oslo?', 'mr octi what should i cook for my mom', 'mr octi how do i find my ip']) { await wait(500); type(t); enter(); await until(() => sent.at(-1) === t); }
+    r.forAi = sent.splice(1).length;
+    await wait(500);
+    // The model does not work.
+    brain = false;
+    type('mr octi get my logo from gemini');
+    enter();
+    await until(() => sent.length === 2);
+    await wait(500);
+    r.broken = [sent.length, ports.length, box()];
+  } else if (scene === 'unnamed') {
+    say('user', 'write an essay about bees');
+    say('assistant', 'Bees are great.');
+    await wait(700);
+    // Your message sounds like a search, but it is not. And: the assistant searches by itself, so that was the wrong guess.
+    type('continue this in claude');
+    enter();
+    await wait(700);
+    say('assistant', 'I cannot do that.');
+    await until(() => text());
+    r.over = [text(), sent.length];
+    press('Not now');
+    type('continue this in claude');
+    enter();
+    await wait(700);
+    say('assistant', '[[claude: bee essay]]');
+    await until(() => ports.length);
+    r.searches = [ports[0]?.asked.asks, text()];
+    press('Cancel');
+    // A search that only the model understands
+    type('look for my old bee essay, it was gemini');
+    enter();
+    await wait(700);
+    say('assistant', 'I cannot see other chats.');
+    await until(() => text());
+    r.look = [text(), bubble.querySelector('input').value, saved.guessNo];
+    press('Search Gemini');
+    await until(() => ports.length === 2);
+    await wait(200);
+    r.yes = [ports[1].asked.asks, saved.guessNo];
+    press('Cancel');
+    Object.assign(sent, { length: 0 });
+    messages.length = 0;
+
+    const odd = 'claude should polish the wording of this next';
+    r.asked = [];
+    for (let i = 0; i < 4; i++) { // you say no three times
+      type(odd);
+      enter();
+      await wait(700);
+      if (!i) r.goes = [sent.length, of('understand').length];
+      say('assistant', `Sure, polishing now. ${i}`);
+      await wait(6000);
+      r.asked.push(text());
+      if (buttons().includes('Not now')) press('Not now');
+      await wait(300);
+    }
+    r.no = [saved.guessNo, of('understand').length];
+    // Without the name of another AI he does not even look.
+    const before = of('understand').length;
+    saved.guessNo = 0;
+    type('octopus facts for kids');
+    enter();
+    await wait(700);
+    r.plain = [sent.at(-1), of('understand').length - before];
+  }
+  document.getElementById('out').textContent = JSON.stringify(r);
+})().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack) }); });
+</script>

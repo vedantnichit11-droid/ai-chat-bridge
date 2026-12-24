@@ -16,6 +16,7 @@ globalThis.fetch = async (path, init = {}) => {
   if (r?.status) return new Response(r.body ?? '{}', { status: r.status });
   return new Response(typeof r === 'string' ? r : JSON.stringify(r), { headers: { 'content-type': 'application/octet-stream' } });
 };
+await import('../sites/files.js');
 await import('../sites/claude-api.js');
 const api = globalThis.__acbClaude;
 const textOf = async (file) => {

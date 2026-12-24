@@ -15,23 +15,28 @@ globalThis.__acbTeam ??= (() => {
 
   const DO = 'do|does|make|makes|write|writes|create|creates|build|builds|handle|handles|design|designs|add|adds|code|codes|style|styles|fix|fixes|finish|finishes|improve|improves|test|tests|check|checks|review|reviews|take|takes|work|works|start|starts|continue|continues|combine|combines|merge|merges|puts? (?:it|everything|all|them)';
   const TOLD = /\b(let|have|ask|get|make|tell|want)\s*$/i; // "let Claude…"
-  const DOES = new RegExp(`^\\s*(?:[:=]|->|→|(?:to|can|should|will|must|also)\\s+(?:${DO}|some)\\b|(?:${DO})\\b|\\s[-–—]\\s)`, 'i'); // "…Claude does"
+  const DUTY = '(?:will|should|shall|must|gonna|(?:(?:is|are)\\s+)?(?:going\\s+to|gonna)|(?:has|have|needs?)\\s+to)'; // "Gemini shall do the CSS"
+  const DOES = new RegExp(`^(?:\\s*['’]ll\\s+(?:${DO})\\b|\\s*(?:[:=]|->|→|(?:to|can|also|${DUTY})\\s+(?:${DO}|some)\\b|(?:${DO})\\b|\\s[-–—]\\s))`, 'i'); // "…Claude does"
   // "An app where you can ask Claude to do tasks" is about what the app does.
   const TALK = /\b(?:(?:where|that|which|so(?=\s+(?:that|you|users?|people|i|we)\b))\s+(?:(?:that|you|users?|people|they|it|i|we|can|could|will|may)\s+)*|(?:lets?|allows?|helps?|allowing|letting)\s+(?:\w+\s+){1,2}?(?:to\s+)?|(?:app|extension|bot|tool|script|program|website|site|page|button|way|api|code|plugin)\s+to\s+)(?:let|have|ask|get|make|tell|want)\s*$/i;
   const BY = /(?:^|[,;.:\n]|\band\b)\s*((?:(?!by\b)[\w./+#-]+\s+){1,4}?)by\s+(you|chat ?gpt|gpt|gemini|claude?)\b/gi; // "html by you, css by Claude"
   const SPLIT = /\b(?:split|divide|share)\s+(?:up\s+)?(?:the\s+|this\s+)?(?:work|tasks?|parts?|it)\b|\b(?:together|as a team) with\b/i;
   const GIVEN = /\b(?:(?:give|leave|assign)\s+((?:\S+\s+){1,6}?)|hand\s+((?:\S+\s+){0,6}?)|(?:,|\band|\bthen)\s+(?:then\s+)?(?:pass|send|transfer|forward)\s+((?:\S+\s+){1,6}?))(?:(?:over|on)\s+)?(?:to|for)\s*$/i; // "leave the CSS to Claude"
-  const DONE_BY = /(?:^|[,;.\n]|\band\b)\s*((?:[^\s,;.]+\s+){1,4}?)(?:will|should|must|can)\s+be\s+\w+\s+by\s*$/i; // "the CSS will be done by Claude"
+  const DONE_BY = /(?:^|[,;.\n]|\band\b)\s*((?:[^\s,;.]+\s+){1,4}?)(?:will|should|shall|must|can)\s+be\s+\w+\s+by\s*$/i; // "the CSS will be done by Claude"
   const HANDOVER = /(?<!\b(?:a|an|the|this|my|our|about)\s+)\bhand(?:s|ing)?\s*-?\s*(?:over|off)\b/gi; // also written as one word: "handover the CSS to Claude"
   const FEATURE = /\b(?:apps?|bot|tool|script|program|extension|button|form|website|site|page|code|function)\s+(?:to|that|which|where)\b[^.;\n]*$/i; // what the app should do, not who makes it
   const TALE = /\b(?:story|poem|post|essay|article|joke|tweet|song)\b/i;
   const ALSO = /^\s*(?:,|and\b|&)\s*((?:\S+\s+){1,6}?)(?:to|for)\s*$/i; // "…to Claude and the JS to Gemini"
   const REFUSED = /\b(?:don[’']?t|do not|never|(?<!\bwhy )not)\s+(?:(?!(?:and|then|but|so)\b)[^\s,.;:!?]+\s+){0,6}$/i; // "but don't hand it over to Claude"
   const NOT_TOLD = /\b(from|for|where|if|in|that|which|what|by|did|does|of|like)\s*$/i; // "the CSS that Claude made"
-  const YOU = new RegExp(`(?<asked>\\b(?:can|could|would|will)\\s+)?\\b(?:you|u)(?:\\s*[:=]|\\s+(?:can\\s+|should\\s+|will\\s+)?(?:${DO})\\b)\\s*(?:on\\s+)?([^.,;!?\\n]*?)(?=\\s*(?:[.,;!?\\n]|\\b(?:and|then|let|while)\\b|$))`, 'gi');
-  const NEXT = new RegExp(`[.;!?]+(?=\\s|$)|\\n|,?\\s+(?:and|then|while|till|until|after|when)\\s+(?:then\\s+)?(?:you|i|we|it|finally|bring|put|combine|send|give|will|zip|at)\\b|,?\\s*\\b(?:you|u|i)\\s+(?:can\\s+|will\\s+)?(?:${DO})\\b`, 'i');
+  const YOU = new RegExp(`(?<asked>\\b(?:can|could|would|will)\\s+)?\\b(?:you|u)(?:\\s*[:=]|\\s+(?:(?:can|${DUTY})\\s+)?(?:${DO})\\b)\\s*(?:on\\s+)?([^.,;!?\\n]*?)(?=\\s*(?:[.,;!?\\n]|\\b(?:and|then|let|while)\\b|$))`, 'gi');
+  const NEXT = new RegExp(`[.;!?]+(?=\\s|$)|\\n|,?\\s+(?:and|then|while|till|until|after|when)\\s+(?:then\\s+)?(?:you|i|we|it|finally|bring|put|combine|send|give|will|zip|at|(?:hand|pass)\\s+(?:it|this|that|them|everything|all))\\b|,?\\s*\\b(?:you|u|i)\\s+(?:(?:can|${DUTY})\\s+)?(?:${DO})\\b`, 'i');
   const CREATE = /\b(create|crate|make|build|write|design|develop|code|program|work|do|draw|generate|sketch|paint)\b/i;
   const VAGUE = /^(?:(?:some|the|a|an|few|more|other|of|its|his|her|their|own)\b\s*)*(?:stuff|things?|work|parts?|tasks?|bits?|it|something)?$/i;
+
+  /** "Hand over your code": that is what goes along, and not what the next one should do. */
+  const MADE = /^(?:(?:all\s+(?:of\s+)?)?your\b.*|(?:(?:all|of|the|this|that|whole|full|complete|finished|final)\s+)*(?:code|files?|results?|output|project))$/i;
+  const DUTIES = new RegExp(`^(?:['’]ll|${DUTY})\\b\\s*`, 'i');
 
   /** "to do the CSS, and let" -> "the CSS". Empty if you did not really say what. */
   function taskIn(text) {
@@ -39,7 +44,7 @@ globalThis.__acbTeam ??= (() => {
     let t = text.slice(0, text.search(NEXT) >= 0 ? text.search(NEXT) : undefined).replace(/^\s*(?:[:=]|->|→|[-–—]\s)\s*/, '').trim();
     for (let before = ''; before !== t;) {
       before = t;
-      t = t.replace(/^(?:to|do|does|can|should|will|must|also|makes?|writes?|creates?|builds?|handles?|works? on|takes?(?: care of)?)\b\s*/i, '')
+      t = t.replace(DUTIES, '').replace(/^(?:to|do|does|can|should|will|must|also|makes?|writes?|creates?|builds?|handles?|works? on|takes?(?: care of)?)\b\s*/i, '')
         .replace(/(?:[\s,]+|\b(?:and|then|let|have|ask|get|make|tell|want|while|finally|so|also|give|to)\b)$/i, '');
     }
     return VAGUE.test(t) ? '' : t.slice(0, 300);
@@ -89,7 +94,7 @@ globalThis.__acbTeam ??= (() => {
       const goal = rest.match(/^[\s,]*(?:to|and|so(?:\s+that)?(?:\s+(?:it|he|she)\s+can)?|for|then)\s+(?:(?:ask|tell|let)\s+(?:it|him|her)\s+(?:to\s+)?)?(.+)/i);
       if (OTHER.test(rest) || !(goal || /^\s*(?:$|[.,;:!?-]|(?:the|this|that|it|now|please|pls)\b)/i.test(rest))) return null; // "Claude Monet"
       app = name;
-      const [what, how] = [clean(thing), clean(goal ? goal[1] : rest)];
+      const [what, how] = [clean(thing), clean(goal ? goal[1] : rest)].map((s, i) => (!i && MADE.test(s) ? '' : s));
       task = what && how ? `${what}: ${how}` : what || how;
     } else if (ko && !OTHER.test(ko[3]) && new RegExp(KO_DO.source, 'i').test(ko[1] + ko[3])) {
       app = ko[2];
@@ -138,7 +143,8 @@ globalThis.__acbTeam ??= (() => {
       const after = text.slice(to, names[i + 1]?.from);
       // "…and css Claude ko do"
       const ko = /^\s+ko\b/i.test(after) && new RegExp(KO_DO.source, 'i').test(after) && [0, before.split(/\baur\b|\band\b|[,.;\n]/i).at(-1)];
-      const given = !OTHER.test(after) && !FEATURE.test(before) && (ko || before.match(GIVEN) || before.match(DONE_BY) || (gave && before.match(ALSO)));
+      const said = ko || before.match(GIVEN) || before.match(DONE_BY) || (gave && before.match(ALSO));
+      const given = said && !OTHER.test(after) && !FEATURE.test(before.slice(0, said.index)) && said; // "hand your code to Gemini", but not "write code to give text to Gemini"
       gave = !!given;
       if (TALK.test(before) || REFUSED.test(before) || (TALE.test(text) && /^\s*can\b/i.test(after))) { gave = false; return; } // "a tweet: ChatGPT can do math"
       const told = TOLD.test(before) && (/\blet\s*$/i.test(before) || DOES.test(after));
@@ -147,9 +153,10 @@ globalThis.__acbTeam ??= (() => {
       if (!given && !told && !does && !listed) return;
       // "…then pass it to Claude for the CSS"
       const goal = given && /^\s*(?:to|for)\s/i.test(after) ? taskIn(after.replace(/^\s*for\b/i, '')) : ''; // "…the picture to Gemini to add a person"
-      const task = given ? [taskIn(given.slice(1).find(Boolean) || ''), goal].filter(Boolean).join(': ') : taskIn(after);
+      const thing = given ? taskIn(given.slice(1).find(Boolean) || '') : '';
+      const task = given ? [MADE.test(thing) ? '' : thing, goal].filter(Boolean).join(': ') : taskIn(after);
       if (site === here) { clear = true; mine ||= task; return; }
-      if (told || (given && !/\b(?:where|that|which|about|how)\b[^,.;\n]*$/i.test(before)) || (/^\s*(?:will|should|must)\b/i.test(after) && !TALE.test(text))) clear = true;
+      if (told || (given && !/\b(?:where|that|which|about|how)\b[^,.;\n]*$/i.test(before)) || (DUTIES.test(after.trim()) && !TALE.test(text))) clear = true;
       steps.push({ site, task });
     });
     if (!steps.length && SPLIT.test(text)) { // you leave it to them

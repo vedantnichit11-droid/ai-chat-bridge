@@ -89,6 +89,8 @@ const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop', 'limit-a
 <script src="../sites/buddy.js"></script>
 <script src="../sites/limit.js"></script>
 <script src="../sites/team.js"></script>
+<script src="../sites/names.js"></script>
+<script src="../sites/octi.js"></script>
 <script src="../sites/bridge.js"></script>
 <script>
 if (NEW) document.write('<script src="../sites/gemini-ask.js"><\/script>');
@@ -188,6 +190,34 @@ else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude'
     say('assistant', 'Here is the page of Sunny. [[next claude: yellow CSS]]');
     await until(() => text());
     r.goesOn = [text(), bubble.querySelector('input').value];
+  } else if (scene === 'open') {
+    // The three suggestions are open the whole time. What he has to say is more important.
+    const menu = () => bubble.host.isConnected && !!bubble.querySelector('.menu');
+    click();
+    r.menu = [menu()];
+    await ask('create a bakery website game online. Chatgpt will do Html, Gemini shall do CSS. handover your code to gemini');
+    stop.hidden = false;
+    const reply = say('assistant', 'Here is');
+    await wait(4000);
+    r.menu.push(menu()); // it stays while the answer is being written
+    reply.textContent += ' the HTML: <h1>Bakery</h1>';
+    stop.hidden = true;
+    await until(() => !menu());
+    r.hand = [text(), bubble.querySelector('input')?.value, buttons()];
+    button('Not now').click();
+    click();
+    await wait(5000);
+    r.menu.push(menu()); // you said no, so it is not pushed away again
+    await ask('find my budget app chat in gemini');
+    say('assistant', 'I cannot see your Gemini chats.');
+    await until(() => !menu());
+    r.search = text();
+    button('Close').click();
+    click();
+    await ask('build a big shop');
+    banner('You’ve hit your limit · resets in 2 hours');
+    await until(() => !menu());
+    r.limit = text();
   } else if (scene === 'limit-look') {
     await ask('Build a big shop website');
     say('assistant', 'Here is index.html: <!DOCTYPE html>');

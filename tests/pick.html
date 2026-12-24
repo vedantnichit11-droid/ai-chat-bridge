@@ -13,14 +13,13 @@ const requests = [];
 const fileRequests = [];
 const previews = [];
 const stored = [];
-/** A big picture in one color, made small the way background.js does it. */
+/** A big picture in one color, made small the way the sites do it. */
 async function sample(color = '#3a7') {
   const canvas = new OffscreenCanvas(1200, 800);
   const pen = canvas.getContext('2d');
   pen.fillStyle = color;
   pen.fillRect(0, 0, 1200, 800);
-  const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-  return globalThis.__acbDownload.shrink([btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''))], 'image/png');
+  return globalThis.__acbFiles.small(await canvas.convertToBlob({ type: 'image/png' }));
 }
 let next = null; // another answer for the next search
 let box; // the box in the corner, normally closed to the page
@@ -56,7 +55,7 @@ function say(tag, text) {
   document.getElementById('log').append(turn);
 }
 </script>
-<script src="../sites/download.js"></script>
+<script src="../sites/files.js"></script>
 <script>const moods = []; globalThis.__acbBuddy = { at: () => null, watch() {}, tuck() {}, feel: (m) => { if (moods.at(-1) !== m) moods.push(m); } };</script>
 <script src="../sites/bridge.js"></script>
 <script src="../sites/gemini-ask.js"></script>
@@ -150,7 +149,7 @@ function say(tag, text) {
   next = { chats: [{ ...site, files: [made('a.html', 0), made('one.png', 0), made('broken.png', 0), made('picture of a cell', 0, { web: 'x' })] }] };
   await ask('files please', '[[chatgpt: some files]]');
   const tiles = () => [...box.querySelectorAll('.tile')].map((t) => [t.title, t.querySelector('canvas')?.width || t.querySelector('span').textContent, t.querySelector('input').checked]);
-  for (let i = 0; i < 600 && tiles().filter((t) => t[1] === 240).length < 2; i++) await wait(100); // however busy the computer is
+  for (let i = 0; i < 600 && tiles().filter((t) => t[1] === 160).length < 2; i++) await wait(100); // however busy the computer is
   await wait(1000);
   r.tiles = tiles();
   r.previews = previews.slice();
@@ -216,6 +215,16 @@ function say(tag, text) {
   button('Attach 1').click();
   await wait(6000);
   r.pasted = [pasted.map((f) => f.name), (await pasted[0].text()).slice(-30), composer.textContent.includes('PART'), fileRequests.length - asked];
+  // "3 random images": three are ticked, whichever chat they are in
+  const many = (title, k) => ({ ...site, title, strong: true, files: [1, 2, 3, 4].map((n) => ({ name: `${title}${n}.png`, fits: true, id: `${title}${n}`, chat: title, color: '#37a' })), url: `https://chatgpt.com/c/many${k}` });
+  previews.length = 0;
+  next = { fileType: 'picture', several: true, amount: { n: 3, random: true }, chats: [many('a', 1), many('b', 2), many('c', 3)] };
+  await ask('get 3 random images', '[[chatgpt: 3 random images]]');
+  const on = [...box.querySelectorAll('.tile')].filter((t) => t.querySelector('input').checked).map((t) => t.querySelector('input').parentElement.title.split(' ')[0]);
+  r.random = [box.querySelectorAll('.tile').length, on.length, on.every((n) => previews[0]?.slice(0, 3).includes(n)), /I only found/.test(box.textContent)];
+  next = { fileType: 'picture', several: true, amount: { n: 5 }, chats: [many('d', 4)] };
+  await ask('get 5 images', '[[chatgpt: 5 images]]');
+  r.fewer = /I only found 4 pictures/.test(box.textContent);
   document.getElementById('out').textContent = JSON.stringify(r);
 })().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
 </script>

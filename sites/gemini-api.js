@@ -61,7 +61,7 @@
       try { rows = JSON.parse(line); } catch { continue; }
       const row = rows.find((r) => r?.[0] === 'wrb.fr' && r[1] === name);
       if (typeof row?.[2] === 'string') return JSON.parse(row[2]);
-      if (row) throw Object.assign(new Error(`${name}: no data (${row[5]?.[0] ?? 'no reason'})`), { empty: !row[5] });
+      if (row) throw Object.assign(new Error(`${name}: no data (${row[5]?.[0] ?? 'no reason'})`), { empty: !row[5], reason: row[5]?.[0] });
     }
     throw new Error(`${name}: unknown reply`);
   }
@@ -114,6 +114,11 @@
     return chat && { ...chat, used: toMs(r?.[5]?.[0]) };
   }).filter(Boolean);
   const LIST_FILTER = [null, null, 1, null, null, null, null, null, null, 1];
+  /** Part of the list of chats. An account without chats gives an empty reply, and one that never opened Gemini an error with the number 9. */
+  const listOf = async (account, size, from = null) => {
+    const data = await ask(account, 'MaZiqc', [size, from, LIST_FILTER], '/app').catch((e) => { throw e.reason === 9 && !from ? fail('no_gemini', 'This Google account has not used Gemini yet.') : e; });
+    return Array.isArray(data) && !data.length ? [null, null, []] : data;
+  };
   const toMs = (seconds) => (typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : undefined);
 
   const api = {
@@ -131,7 +136,7 @@
 
     /** Your latest chats, newest first. Gemini puts pinned chats on top, so sort by time. */
     async recent(account) {
-      const data = await ask(account, 'MaZiqc', [30, null, LIST_FILTER], '/app');
+      const data = await listOf(account, 30);
       if (!Array.isArray(data?.[2])) throw new Error('MaZiqc: unknown list');
       return toList(data[2]).sort((a, b) => (b.used || 0) - (a.used || 0));
     },
@@ -140,7 +145,7 @@
     async list(account, from = null) {
       let data;
       try {
-        data = await ask(account, 'MaZiqc', [100, from, LIST_FILTER], '/app');
+        data = await listOf(account, 100, from);
       } catch (e) {
         if (from && e.empty) return { chats: [], next: null }; // Gemini's way of saying that was the last page
         throw e;
@@ -158,7 +163,10 @@
 
     /** Ten exchanges of a chat in reading order. `next` gets the ten before them. */
     async read(id, account, from = null) {
-      const data = await ask(account, 'hNvQHb', [`c_${id}`, 10, from, 1, [1], [4], null, 1], `/app/${id}`);
+      const data = await ask(account, 'hNvQHb', [`c_${id}`, 10, from, 1, [1], [4], null, 1], `/app/${id}`).catch((e) => {
+        // 5 is Google's number for "not found". Its search still lists chats you deleted.
+        throw e.reason === 5 && !from ? fail('gone', 'This chat was deleted.') : e;
+      });
       if (!Array.isArray(data?.[0])) throw new Error('hNvQHb: unknown list');
       lastRead = from ? [...lastRead, data[0]] : [data[0]];
       const files = new Map();

@@ -40,7 +40,7 @@ async function scan() {
   await chrome.storage.local.set({ accountsAt: Date.now() }); // even if it fails, do not ask again on every click
   $('accountNote').textContent = 'Finding your accounts…';
   const found = {};
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 10; n++) { // the most Google lets you sign in to at once
     const url = `https://gemini.google.com/${n ? `u/${n}/` : ''}app`;
     let res;
     let html;

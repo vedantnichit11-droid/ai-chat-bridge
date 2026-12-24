@@ -26,7 +26,7 @@ test('reading who does what', () => {
     ['can you do the html of a shop and let claude do the css', 'the html of a shop', 'claude: the css'],
     ['make a site that looks good and let claude do the css', '', 'claude: the css'],
     ['Make an html file to sell vedants\'s horses and hand over the css work to gemini using extension', '', 'gemini: the css work'], // how a user asked for this
-    ['can you create a website of shivam who is my friend he is selling burger create the html and handover the css and js to claude this all is fun', 'the html', 'claude: the css and js'], // and this
+    ['can you create a website of arjun who is my friend he is selling burger create the html and handover the css and js to claude this all is fun', 'the html', 'claude: the css and js'], // and this
     ['ok so i want you to create an image of an ball and handover the image to gemini to add a person in that image', '', 'gemini: the image: add a person in that image'],
     ['make the html and handover the rest to claude', '', 'claude: the rest'], ['make a shop page and hand-off the css to gemini', '', 'gemini: the css'], ['make a website and handover to claude', '', 'claude: '],
     ['create html for a shop, css will be done by claude', '', 'claude: css'], ['make a site, claude will make the css', '', 'claude: the css'], ['create a burger site. html you, css claude', 'html', 'claude: css'],
@@ -38,6 +38,11 @@ test('reading who does what', () => {
     ['make a game and pass it on to claude', '', 'claude: '], ['make a site and let CLAUDE do the CSS!!!', '', 'claude: the CSS'],
     ['make a site\n- html: you\n- css: claude\n- js: gemini', 'html', 'claude: css', 'gemini: js'], ['create a site. HTML - you, CSS - claude, JS - gemini', 'HTML', 'claude: CSS', 'gemini: JS'],
     ['build a site: 1. you html 2. claude css 3. gemini js', 'html', 'claude: css', 'gemini: js'], ['create a logo, chatgpt then gemini then claude', '', 'gemini: ', 'claude: '],
+    ['create a bakery website game online. Chatgpt will do Html, Gemini shall do CSS. handover your code to gemini', 'Html', 'gemini: CSS'], // how a user asked for this
+    ['create a bakery website game online. handover your code to gemini', '', 'gemini: '], ['make a shop and give the code to claude', '', 'claude: '], ['make a website and pass your html to claude', '', 'claude: '],
+    ['make a shop, then hand over all your files to claude to add css', '', 'claude: add css'], ['make a site. you shall do the html, claude shall do the css', 'the html', 'claude: the css'],
+    ['create a bakery website. chatgpt has to do html, gemini needs to do css, then hand it to claude', 'html', 'gemini: css', 'claude: '],
+    ['create a bakery website. chatgpt is going to do html, gemini is going to do css', 'html', 'gemini: css'], ['make a game. gemini gonna do the css', '', 'gemini: the css'], ['make a game, gemini’ll do the css', '', 'gemini: the css'],
     ['make a site and don’t use too many colors, let claude do the css', '', 'claude: the css'], ['make a site, why not let claude do the css', '', 'claude: the css'],
   ]) assert.deepEqual(short(m), want, m);
   assert.deepEqual(short(GOAL.replace('Claude', 'ChatGPT'), 'claude'), ['the HTML', 'chatgpt: the CSS', 'gemini: the JavaScript']);
@@ -50,6 +55,7 @@ test('handing over what you are doing', () => {
     ['give this image to gemini to write an essay', 'this image: write an essay'], ['hand over to gemini the essay work', 'the essay work'], ['now give it to claude and ask it to check the spelling', 'check the spelling', 'claude'],
     ['use the extension to send this to gemini', ''], ['hand this to gemini using the extension', ''],
     ['handover this to claude', '', 'claude'], ['handover css to claude', 'css', 'claude'], ['handoff the essay to gemini', 'the essay'],
+    ['give your code to gemini', ''], ['handover your code to gemini to add css', 'add css'],
     ['ye gemini ko de do', ''], ['gemini ko essay likhne do', 'essay likhne'], ['extension use karke gemini ko bhejo', ''],
   ]) assert.deepEqual(plan(m, 'chatgpt'), { mine: '', only: true, steps: [{ site, task, only: true }] }, m);
   assert.deepEqual(short('hand the CSS to Claude and the JS to Gemini'), ['', 'claude: the CSS', 'gemini: the JS'], 'two of them is a plan');
@@ -74,6 +80,8 @@ test('ordinary questions about other assistants are not a plan', () => {
     'write a post: Claude does great code', 'How can I let Claude write code?',
     'create a portfolio but dont hand it over to claude', 'make a site, but do not let claude do the css', 'make a site and never give it to gemini', // you said no
     'make a chart that shows claude > chatgpt > gemini in speed', 'make a meme: is gemini > claude', 'write a post about how claude > gpt', 'write a tweet: chatgpt can do math and claude can write',
+    'write code to send text to gemini', 'make a button to hand the chat to claude', 'write code to give text to gemini', 'make an app that has code to pass text to claude', 'write a poem: gemini shall do the dishes', 'make a site, gemini shall not do the css',
+    'create a page about what claude needs to do', 'write a story where claude has to make tea', 'write a story, claude is going to make tea', 'make a site, but don’t hand over your code to claude',
     'draw a chart of claude and gemini users', 'generate a picture of a robot that looks like claude',
     compose({ goal: GOAL, steps: [{ site: 'chatgpt', task: 'x' }, { site: 'claude', task: 'y' }], at: 1 })]) assert.equal(plan(m, 'chatgpt'), null, m);
 });
@@ -413,6 +421,16 @@ test('the page: work comes to one that is used up too, and a message that was ne
   assert.deepEqual(a.next, [['claude', 'gemini'], 0, true, ['index.html'], 'I made half.']);
   assert.equal(b.before, '', 'not before you want something');
   assert.deepEqual(b.next, ['Build a big shop website', true, true]);
+});
+
+test('the page: the open menu does not hide what he has to say', async () => {
+  const r = await page('open'); // how a user missed a handover
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.menu, [true, true, true]);
+  assert.match(r.hand[0], /^ChatGPT is done\. Next and last, Gemini does:/);
+  assert.deepEqual(r.hand.slice(1), ['CSS', ['Hand over to Gemini', 'Not now']]);
+  assert.match(r.search, /^ChatGPT did not search your Gemini chats\./);
+  assert.match(r.limit, /^Your ChatGPT limit is used up/);
 });
 
 test('the page: the assistant says who is next', async () => {

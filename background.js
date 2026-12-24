@@ -1,20 +1,24 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, resultType, withoutType, topicWords, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, amountOf, resultType, withoutType, topicWords, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
 import { findChats, pick, shares } from './lib/find.js';
-import { BridgeError, closeTabs } from './lib/tabs.js';
+import { belonging, worthShowing, worthCutting } from './lib/trash.js';
+import { BridgeError, closeTabs, share } from './lib/tabs.js';
 import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture, health } from './lib/sources.js';
 import { listen as listenForTeam } from './lib/team.js';
+import { listen as listenForOcti } from './lib/understand.js';
 
 const NAMES = { gemini: 'Gemini', chatgpt: 'ChatGPT', claude: 'Claude' };
 const direct = { chatgpt: chatgptSource, claude: claudeSource };
 const MAX_SHOWN = 3;
+const ONE = /\b(?:latest|newest|last|most recent|previous|earliest|oldest|first)\s+(?:(?:gemini|chat ?gpt|claude)\s+)?(?:chat|conversation|convo)\b/i; // "the latest chat", not "chats"
 const TOTAL = 16000; // most characters of old chats put in one message. What does not fit can be attached as a file
 const SHORT = 2500; // the same, if you send files: those matter more
 const MAX_FULL = 2000000; // most characters of one chat in such a file
 const WHOLE = /\b(whole|entire|complete|full)\s+(\w+\s+)?(text|chat|conversation|thing|essay|story|document|doc|article|script|code|answer|reply|message|notes?)\b|\ball of it\b|\bword for word\b/i;
-const MAX_ACCOUNTS = 6;
+const MAX_ACCOUNTS = 10; // the most Google lets you sign in to at once
 const MAX_FILES = 10; // the most Gemini accepts in one message
 const MAX_PREVIEW = 20 * 1024 * 1024; // larger pictures are not loaded just to show them small
+const AT_ONCE = { web: 4, gemini: 3 }; // pictures loaded at the same time. The other sites get two
 
 // Browsers slow down timers in background tabs to about one a second. Timers here are not slowed.
 chrome.runtime.onMessage.addListener((msg, _, respond) => {
@@ -41,6 +45,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 });
 
 listenForTeam(); // handing work from one assistant to the next
+listenForOcti(); // understanding "Mr Octi, …"
 
 /** Runs in pages that were open before the extension was installed or updated. The extension cannot work there until they are loaded again. */
 function askToRefresh(news) {
@@ -88,31 +93,34 @@ function oneAtATime(job, status, work) {
   return mine;
 }
 
-/** Gets one file in parts. `sources` keeps one tab for all files from the same site. Returns its type. */
+/** `sources` keeps one tab for all files from the same site. */
+const sourceOf = (job, sources, { from }) => sources[from] ??= (direct[from] || chatgptSource)(job);
+
+/** Gets one file in parts. Returns its type. */
 function handOver(job, sources, file, onPart) {
-  if (file.web) return webPicture(file.small && file.thumb ? { web: file.thumb } : file, onPart);
+  if (file.web) return webPicture(file, onPart);
   if (file.from === 'gemini') return geminiFile(job, file, onPart);
-  return (sources[file.from] ??= (direct[file.from] || chatgptSource)(job)).file(file, onPart);
+  return sourceOf(job, sources, file).file(file, onPart);
 }
 
-/** Small copies of pictures for the box, one after another. If one cannot be shown, the box keeps its name. */
+/** Small copies of pictures for the box, a few at a time from each site. If one cannot be shown, the box keeps its name. */
 function sendPreviews(port) {
   const job = { cancelled: false, tabs: new Set() };
   port.onDisconnect.addListener(() => { job.cancelled = true; closeTabs(job); });
   const send = (msg) => { if (!job.cancelled) port.postMessage(msg); };
   port.onMessage.addListener(async ({ files }) => {
     const sources = {};
-    for (const [i, file] of files.slice(0, MAX_FILES).entries()) {
-      if (job.cancelled) break;
-      if (file.size > MAX_PREVIEW) continue;
-      try {
-        const parts = [];
-        const type = await handOver(job, sources, { ...file, small: true }, async (data) => { parts.push(data); });
-        send({ type: 'preview', i, data: await globalThis.__acbDownload.shrink(parts, type) });
-      } catch (e) {
-        if (STOP.has(e.code)) break; // the site wants a break, and a preview is only an extra
-      }
-    }
+    const list = files.slice(0, MAX_FILES).map((file, i) => ({ file, i, site: file.web ? 'web' : file.from })).filter(({ file }) => !(file.size > MAX_PREVIEW));
+    await Promise.all([...new Set(list.map((x) => x.site))].map((site) => {
+      let stop = false; // the site wants a break, and a preview is only an extra
+      return share(list.filter((x) => x.site === site), Array(AT_ONCE[site] || 2).fill(0), async ({ file, i }) => {
+        if (job.cancelled || stop) return;
+        try {
+          const data = await (file.web || site === 'gemini' ? globalThis.__acbDownload : sourceOf(job, sources, file)).filePreview(file);
+          send({ type: 'preview', i, data });
+        } catch (e) { stop ||= STOP.has(e.code); }
+      });
+    }));
     send({ type: 'end' });
     await closeTabs(job);
   });
@@ -156,7 +164,8 @@ chrome.runtime.onConnect.addListener((port) => {
     job.cancelled = true;
     closeTabs(job);
   });
-  port.onMessage.addListener(async ({ asks, account, message }) => {
+  port.onMessage.addListener(async ({ asks, account, message, skip }) => {
+    job.skip = skip; // the chat you are in: you do not mean that one
     const started = Date.now();
     const several = asks.length > 1; // more than one assistant
     const words = asks.map((a) => a.request).join(' | ');
@@ -170,12 +179,12 @@ chrome.runtime.onConnect.addListener((port) => {
     async function searchIn({ source, request }) {
       // "Get my website and zip it": the ZIP does not exist yet, so do not look for one.
       const parsed = parseTasks(request.split(/\s*[|\n]\s*/).map((r) => withoutType(r, resultType(message)) || r).join(' | '));
-      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message) }))
+      const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message), one: !t.count && !type && !t.range && (ONE.test(message) || ONE.test(request)) }))
         .map((t) => (!wanted && (asksTaste(message) || t.words.some(isTaste)) ? withTaste(t) : t));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
       const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
       const result = direct[source]
-        ? await findAll(tasks, options, (task, opts) => findChats(task, direct[source](job, files || code), opts), type)
+        ? await findAll(tasks, options, (task, opts) => findChats(task, besides(job, direct[source](job, files || code)), opts), type)
         : await oneAtATime(job, options.status, () => findAll(tasks, options, async (task, opts) => {
           if (job.usePages) await closeTabs(job); // each search opens its own page
           return searchGemini(task, account, job, opts, files);
@@ -200,7 +209,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       if (!results.length) throw firstError;
       send({ type: 'done', ...(several ? together(results) : results[0]), failed: [...failed, ...results.flatMap((r) => r.failed)], tasks: undefined,
-        wanted, code, several: wantsSeveral(words, message, type), fileType: type, report: report() });
+        wanted, code, several: wantsSeveral(words, message, type), amount: amountOf(words, message, type), fileType: type, report: report() });
     } catch (e) {
       const code = e.code || 'unexpected';
       send({ type: 'error', code, text: e.message, report: { ...report(), code } });
@@ -225,8 +234,8 @@ const STOP = new Set(['blocked', 'rate_limit', 'login', 'no_account']);
 const FEWER = { searches: 3, reads: 3 }; // per topic, when there are several
 
 /** At most ten, so the kind you asked for ('ZIP') goes first. */
-const pickFiles = (files = [], type = '') => files.map((f) => ({ ...f, fits: isType(f.name, type) }))
-  .sort((a, b) => b.fits - a.fits).slice(0, MAX_FILES);
+const pickFiles = (files = [], type = '', keep = null) => files.map((f) => ({ ...f, fits: isType(f.name, type), ...(keep && f.turn !== undefined && !keep.has(f.turn) ? { maybe: true } : {}) }))
+  .sort((a, b) => b.fits - a.fits || !!a.maybe - !!b.maybe).slice(0, MAX_FILES);
 
 /** The same chat can have two addresses: with and without the account number. */
 const idOf = (url = '') => url.split(/[?#]/)[0].split('/').at(-1);
@@ -303,7 +312,7 @@ async function findAll(tasks, options, find, type) {
   const texts = shown.map((c) => c.exchanges.join('\n\n'));
   const sizes = sizesOf(texts.map((t) => t.length), options.total || TOTAL, many || task.count > 1 || !!task.range);
   return {
-    chats: shown.map((c, i) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type), gone: missingFiles(c, type), ...textOf(c, texts[i], sizes[i], options.whole) })),
+    chats: shown.map((c, i) => ({ title: c.title, url: c.url, strong: c.strong, topic: c.topic, made: c.made, used: c.used, files: pickFiles(c.files, type, c.keep), gone: missingFiles(c, type), ...textOf(c, texts[i], sizes[i], options.whole) })),
     missing,
     failed,
     notes: [...notes],
@@ -328,10 +337,11 @@ function sizesOf(lengths, total, equal) {
  * The text of a chat for the message. If it does not all fit, also `full` for a file. cut: that file is probably needed.
  * short: less text, for a message with files. Not if you asked for a certain place in the chat, because then you want to read it.
  */
-function textOf(c, all, size, whole) {
+function textOf(chat, all, size, whole) {
+  const c = { ...chat, keep: !whole && worthCutting(chat.exchanges, chat.keep) ? chat.keep : null };
   const { text: excerpt, cut } = pick(c.exchanges, c.words, size, c);
   const short = excerpt.length > SHORT && !c.place ? pick(c.exchanges, c.words, SHORT, c).text : undefined;
-  if (all.length <= size) return { excerpt, short };
+  if (all.length <= size && !c.keep) return { excerpt, short };
   return { excerpt, short, full: all.slice(0, MAX_FULL), cut: whole || cut, older: c.older || all.length > MAX_FULL };
 }
 
@@ -362,7 +372,13 @@ function choose(chats, parsed, max) {
     if (parsed.type) best = [...new Set([...strong.slice(0, 1), ...strong.filter(hasType), ...sorted.filter(hasType), ...best])];
   }
   const fromStart = parsed.mode === 'oldest';
-  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart, place: parsed.place }));
+  const topic = topicWords(parsed.words, parsed.type);
+  if (parsed.mode === 'search' && !parsed.count && !parsed.range) {
+    const worth = worthShowing(best, topic);
+    best = best.filter((c) => worth.includes(c) || (parsed.type && c.files.some((f) => isType(f.name, parsed.type)))); // your PDF may be in a chat that says little about it
+    if (parsed.order && !parsed.type) max = 1; // "the latest quote" is one chat. The others are named
+  }
+  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart, place: parsed.place, keep: parsed.mode === 'search' && !parsed.place ? belonging(c.exchanges, topic, c.title) : null }));
 }
 
 /** Names of other chats that look right, so the assistant can ask which one you meant. */
@@ -371,37 +387,54 @@ function others(found, shown) {
   return more.filter((c) => !isShown(shown, c)).slice(0, 5).map(({ title, url }) => ({ title, url }));
 }
 
+/** The same source without the chat you are in. */
+function besides({ skip }, source) {
+  if (!skip) return source;
+  const drop = (list) => list && list.filter((c) => idOf(c.url) !== skip);
+  const all = {};
+  for (const name of ['search', 'recent', 'newest']) if (source[name]) all[name] = async (...a) => drop(await source[name](...a));
+  for (const name of ['oldest', 'dated']) if (source[name]) all[name] = async (...a) => { const r = await source[name](...a); return { ...r, chats: drop(r.chats) }; };
+  return { ...source, ...all };
+}
+
 /** `account` is a number (0 = default) or 'all'. */
 async function searchGemini(parsed, account, job, options, files) {
   const { accounts = {} } = await chrome.storage.local.get('accounts');
-  if (account !== 'all') return findChats(parsed, geminiSource(job, Number(account) || 0, files), options);
+  if (account !== 'all') return findChats(parsed, besides(job, geminiSource(job, Number(account) || 0, files)), options);
   const lists = []; // the chats of each account
   const more = [];
   const failed = [];
   const notes = new Set();
   let firstError;
   let stopped = false;
+  let fine = false; // the direct way has worked
+  let unused; // an account that never opened Gemini has nothing to search
   for (let n = 0; n < MAX_ACCOUNTS; n++) {
     const name = accounts[n]?.name || accounts[n]?.email || `Account ${n + 1}`;
     try {
       const status = (text) => options.status(`${name}: ${text}`);
-      const found = await findChats(parsed, geminiSource(job, n, files), { ...options, status });
+      const found = await findChats(parsed, besides(job, geminiSource(job, n, files)), { ...options, status });
       lists.push(found.chats);
       more.push(...found.others);
       if (found.note) notes.add(found.note);
     } catch (e) {
       if (e.code === 'cancelled') throw e;
       if (e.code === 'no_account') break; // that was the last signed-in account
+      if (e.code === 'no_gemini') { unused ??= e; continue; }
       firstError ??= e;
       stopped = e.code === 'blocked' || e.code === 'rate_limit'; // Google wants a break, so leave the other accounts alone too
       // Only the number: this text goes to the other assistant, which does not need your name or email.
       failed.push({ what: `Gemini account ${n + 1}${stopped ? ' and any after it' : ''}`, why: e.message });
       if (stopped) break;
     }
-    await closeTabs(job);
+    // One tab is enough for all accounts. Only the slow way opens pages for each.
+    if (job.usePages) {
+      await closeTabs(job);
+      if (fine) job.usePages = false; // it was only this account
+    } else fine = true;
   }
   if (!lists.some((l) => l.length) && stopped) throw firstError;
-  if (!lists.length && firstError) throw firstError;
+  if (!lists.length && (firstError || unused)) throw firstError || unused;
   let chats = lists.flat();
   if (parsed.mode !== 'search') {
     // Mix the accounts by time. Without times, take turns so that every account is shown.

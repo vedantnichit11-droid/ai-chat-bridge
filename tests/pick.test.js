@@ -12,6 +12,8 @@ test('more ways to ask for something from another app, and sentences that only n
 test('choosing between ZIP files from different chats', async () => {
   const r = await runPage(new URL('./pick.html', import.meta.url).href);
   assert.equal(r.error, undefined);
+  assert.deepEqual(r.random, [10, 3, true, false], 'three are ticked, and their previews come first');
+  assert.equal(r.fewer, true, 'says so if there are not enough');
   assert.deepEqual(r.first.map((t) => [t.text.split(' ')[0], t.on, t.hidden]),
     [['portfolio-ultimate.zip', true, false], ['simple_college_website.zip', false, false], ['notes.pdf', false, true]], 'only the best match starts ticked');
   assert.match(r.first[1].text, /from “Simple college website”, 2026-12-23/);
@@ -30,7 +32,7 @@ test('choosing between ZIP files from different chats', async () => {
   assert.deepEqual(r.newest, [['index.html', true, false], ['style.css', true, false], ['index.html', false, true], ['site.zip', false, false], ['old.html', false, false]], 'the newest files of the best chat');
   assert.deepEqual(r.zipLast, [['index.html', false, false], ['site.zip', true, false], ['photo.html', true, false]], 'a ZIP made later has the separate files in it');
   assert.deepEqual(r.pictures.map(([name, on, older]) => [name, on, older]), [['site.zip', false, false], ['picture', true, false], ['picture', true, false], ['picture', true, false]]);
-  assert.deepEqual(r.tiles, [['one.png', 240, true], ['broken.png', 'broken.png', true], ['picture of a cell', 240, true]], 'a small picture, or its name if it cannot be loaded');
+  assert.deepEqual(r.tiles, [['one.png', 160, true], ['broken.png', 'broken.png', true], ['picture of a cell', 160, true]], 'a small picture, or its name if it cannot be loaded');
   assert.deepEqual(r.previews, [['one.png', 'broken.png', 'picture of a cell']]);
   assert.deepEqual(r.all, ['Unselect all', 4, 'Select all 4', 0, 'Send to Gemini', 'Unselect all', 4, 'Attach 4 and fill in']);
   assert.deepEqual(r.moved, [[40, 30], { boxAt: { x: 40, y: 30 } }, [40, 30]], 'dragged, remembered, and it stays there after letting go');

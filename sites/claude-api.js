@@ -5,6 +5,7 @@
 (() => {
   if (globalThis.__acbClaude) return;
 
+  const Files = globalThis.__acbFiles;
   const fail = (code, message) => Object.assign(new Error(message), { code });
   const STOP = new Set(['login', 'rate_limit', 'blocked']);
   let workspace = null; // { at, id }
@@ -209,23 +210,13 @@
   }
 
   // ---- Downloading a file you chose. It is held in this page's memory and handed over in parts. ----
-  const MAX_FILE = 100 * 1024 * 1024;
-  const PART = 3 * 1024 * 1024;
-  const held = new Map();
   const TYPES = { zip: 'application/zip', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
     html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', md: 'text/markdown', txt: 'text/plain', csv: 'text/csv',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' };
   const typeOf = (name) => TYPES[name.match(/\.(\w+)$/)?.[1].toLowerCase()] || '';
 
-  async function download(path) {
-    const res = await get(path, { signal: AbortSignal.timeout(110000) });
-    if (Number(res.headers.get('content-length')) > MAX_FILE) throw fail('file_big', 'This file is over 100 MB.');
-    const blob = await res.blob();
-    if (blob.size > MAX_FILE) throw fail('file_big', 'This file is over 100 MB.');
-    if (!blob.size) throw new Error('empty file');
-    return blob;
-  }
+  const download = async (path) => Files.blobOf(await get(path, { signal: AbortSignal.timeout(110000) }));
 
   /** The places a file can be, best first. Each gives a blob or throws. */
   async function* places({ chat, id, path, name, upload, picture, made, attachment, small }) {
@@ -249,6 +240,20 @@
       if (!text) throw new Error('not in the chat');
       return new Blob([text], { type: typeOf(name) || 'text/plain' });
     };
+  }
+
+  /** The file from the first place that has it. */
+  async function blobOf(file) {
+    let why = '';
+    for await (const place of places(file)) {
+      try {
+        return await place();
+      } catch (e) {
+        if (STOP.has(e.code) || e.code === 'file_big') throw e;
+        why = e.message;
+      }
+    }
+    throw fail('file_gone', `Claude no longer has this file, or it could not be downloaded (${why}).`);
   }
 
   const api = {
@@ -283,29 +288,14 @@
     },
 
     async fileOpen(file) {
-      let why = '';
-      for await (const place of places(file)) {
-        try {
-          const blob = await place();
-          const key = crypto.randomUUID();
-          held.set(key, blob);
-          const type = blob.type.split(';')[0];
-          return { key, parts: Math.ceil(blob.size / PART), type: !type || type === 'application/octet-stream' ? typeOf(file.name) || type : type };
-        } catch (e) {
-          if (STOP.has(e.code) || e.code === 'file_big') throw e;
-          why = e.message;
-        }
-      }
-      throw fail('file_gone', `Claude no longer has this file, or it could not be downloaded (${why}).`);
+      const blob = await blobOf(file);
+      const type = blob.type.split(';')[0];
+      return Files.hold(blob, !type || type === 'application/octet-stream' ? typeOf(file.name) || type : type);
     },
-    async filePart(key, n) {
-      const reader = new FileReader();
-      const done = new Promise((ok, no) => { reader.onload = ok; reader.onerror = () => no(fail('file_failed', 'The file could not be read.')); });
-      reader.readAsDataURL(held.get(key).slice(n * PART, (n + 1) * PART));
-      await done;
-      return reader.result.slice(reader.result.indexOf(',') + 1);
-    },
-    fileClose(key) { held.delete(key); },
+    filePart: Files.part,
+    fileClose: Files.close,
+    /** A small copy of a picture for the box, as base64. */
+    filePreview: async (file) => Files.small(await blobOf({ ...file, small: true })),
   };
 
   // Every failure needs a code, otherwise it would be tried again until time runs out.

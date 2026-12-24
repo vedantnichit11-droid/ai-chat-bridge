@@ -53,6 +53,15 @@ test('latest chats are sorted by time, not by pin', async () => {
   assert.deepEqual((await api.recent(0)).map((c) => c.title), ['Newest', 'Old pinned']);
 });
 
+test('an account without chats, and one that never opened Gemini', async () => {
+  const api = await load();
+  answer = () => [200, reply('MaZiqc', [])];
+  assert.deepEqual([await api.recent(0), await api.list(0)], [[], { chats: [], next: null }]);
+  answer = () => [200, `)]}'\n\n${JSON.stringify([['wrb.fr', 'MaZiqc', null, null, null, [9, null, []]]])}`];
+  await assert.rejects(api.recent(0), { code: 'no_gemini' });
+  await assert.rejects(api.list(0), { code: 'no_gemini' });
+});
+
 test('goes through the list of all chats page by page', async () => {
   const api = await load();
   answer = () => [200, reply('MaZiqc', [null, 'more', [[`c_${ID}`, 'A', null, null, null, [7, 0]], ['broken'], null]])];
@@ -82,6 +91,16 @@ test('Gemini\'s formatting tags are turned into plain text, but code is left alo
   answer = () => [200, reply('hNvQHb', [[turn('q', text, 1)], null])];
   const out = (await api.read(ID, 0)).turns[1].text;
   assert.equal(out, 'Uses id Tech 3 (The engine.) here.\n\nSet it (1 min)\nGo to **Options** -> **System**.\n\n(picture: A map)\n```jsx\n<Button size="big">Hi</Button>\n```\n\nvector<Foo> v;');
+});
+
+test('a deleted chat is told apart from other failures', async () => {
+  const api = await load();
+  const error = (n) => [200, `)]}'\n\n${JSON.stringify([['wrb.fr', 'hNvQHb', null, null, null, [n, null, [['type.googleapis.com/x', [1167, null, 'Couldn\'t load conversation. (1167)']]]]]])}`];
+  answer = () => error(5);
+  await assert.rejects(api.read(ID, 0), { code: 'gone' });
+  await assert.rejects(api.read(ID, 0, 'older'), { code: 'direct_failed' }, 'older messages missing does not mean deleted');
+  answer = () => error(13);
+  await assert.rejects(api.read(ID, 0), { code: 'direct_failed' });
 });
 
 test('an old token is renewed once, and failures have a code', async () => {

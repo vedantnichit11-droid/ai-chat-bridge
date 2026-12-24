@@ -5,6 +5,7 @@
 (() => {
   if (globalThis.__acbChatGPT) return;
 
+  const Files = globalThis.__acbFiles;
   const fail = (code, message) => Object.assign(new Error(message), { code });
   let login = null;
 
@@ -186,10 +187,6 @@
   }
 
   // ---- Downloading a file you chose. It is held in this page's memory and handed over in parts. ----
-  const MAX_FILE = 100 * 1024 * 1024; // the most Gemini accepts
-  const PART = 3 * 1024 * 1024;
-  const held = new Map();
-
   async function fileAddress({ chat, id, message, path }) {
     const c = encodeURIComponent(chat);
     const tries = path
@@ -207,32 +204,24 @@
     throw fail('file_gone', 'ChatGPT no longer has this file, or it has expired.');
   }
 
+  async function download(file) {
+    const url = await fileAddress(file);
+    if (url.protocol !== 'https:') throw fail('file_blocked', 'ChatGPT gave an unexpected address for this file.');
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(file.small ? 30000 : 110000) }); // no login token: the address is enough
+      if (!res.ok) throw new Error(`error ${res.status}`);
+      return await Files.blobOf(res);
+    } catch (e) {
+      throw e.code === 'file_big' ? e : fail('file_failed', `The file could not be downloaded (${e.message}).`);
+    }
+  }
+
   const api = {
-    async fileOpen(file) {
-      const url = await fileAddress(file);
-      if (url.protocol !== 'https:') throw fail('file_blocked', 'ChatGPT gave an unexpected address for this file.');
-      let blob;
-      try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(110000) }); // no login token: the address is enough
-        if (!res.ok) throw new Error(`error ${res.status}`);
-        if (Number(res.headers.get('content-length')) > MAX_FILE) throw fail('file_big', 'This file is over 100 MB, which is more than Gemini accepts.');
-        blob = await res.blob();
-      } catch (e) {
-        throw e.code === 'file_big' ? e : fail('file_failed', `The file could not be downloaded (${e.message}).`);
-      }
-      if (blob.size > MAX_FILE) throw fail('file_big', 'This file is over 100 MB, which is more than Gemini accepts.');
-      const key = crypto.randomUUID();
-      held.set(key, blob);
-      return { key, parts: Math.ceil(blob.size / PART), type: blob.type.split(';')[0] };
-    },
-    async filePart(key, n) {
-      const reader = new FileReader();
-      const done = new Promise((ok, no) => { reader.onload = ok; reader.onerror = () => no(fail('file_failed', 'The file could not be read.')); });
-      reader.readAsDataURL(held.get(key).slice(n * PART, (n + 1) * PART));
-      await done;
-      return reader.result.slice(reader.result.indexOf(',') + 1);
-    },
-    fileClose(key) { held.delete(key); },
+    fileOpen: async (file) => Files.hold(await download(file)),
+    filePart: Files.part,
+    fileClose: Files.close,
+    /** A small copy of a picture for the box, as base64. */
+    filePreview: async (file) => Files.small(await download({ ...file, small: true })),
     async search(query) {
       const { items } = await get(`/conversations/search?query=${encodeURIComponent(query)}`);
       return (items || []).filter((i) => i.conversation_id || i.id).map(toChat);

@@ -14,6 +14,7 @@ let calls = [];
 let chatText = {};
 let blocked = false;
 let mostTabs = 0;
+let brokenPages = 0; // so many times a page shows an error instead
 const accountNow = () => Number(new URL(current).pathname.match(/^\/u\/(\d+)/)?.[1] || 0);
 const gem = (id, title) => ({ id, title, url: `${HOST}/app/${id}` });
 let geminiSearch = () => [];
@@ -29,6 +30,7 @@ globalThis.chrome = {
       const n = Number(new URL(url).pathname.match(/^\/u\/(\d+)/)?.[1] || 0);
       tabs.set(id, n > 1 ? `${HOST}/app` : url); // Google falls back to the default account
     },
+    reload: async (id) => { calls.push(`reload ${id}`); brokenPages--; },
     get: async (id) => { if (!tabs.has(id)) throw new Error('gone'); return { status: 'complete', url: tabs.get(id) }; },
     remove: async (id) => { tabs.delete(id); },
     query: async () => [],
@@ -37,6 +39,7 @@ globalThis.chrome = {
     executeScript: async ({ target, func, args, injectImmediately }) => {
       assert.ok(injectImmediately, 'must not wait for the whole page to load');
       current = tabs.get(target.tabId);
+      if (brokenPages > 0) throw new Error('Frame with ID 0 is showing error page');
       return [{ result: func ? await func(...args) : undefined }];
     },
   },
@@ -62,7 +65,7 @@ const viaApi = (name) => async (...args) => {
   if (!direct?.[name]) throw Object.assign(new Error('changed'), { code: 'direct_failed' });
   return direct[name](...args);
 };
-globalThis.__acbGeminiApi = { search: viaApi('search'), recent: viaApi('recent'), read: viaApi('read'), layout: () => [] };
+globalThis.__acbGeminiApi = { search: viaApi('search'), recent: viaApi('recent'), list: viaApi('list'), read: viaApi('read'), layout: () => [] };
 await import('../background.js');
 
 const run = (message) => new Promise((resolve) => {
@@ -424,6 +427,136 @@ test('two searches in one reply: both run, and a missing one is named', async ()
     const one = await run({ request: 'end screen glitch' });
     assert.equal(one.chats.length, 1);
     assert.equal(one.chats[0].topic, undefined);
+  } finally { direct = null; }
+});
+
+/** A Gemini account where some chats were deleted, but the search still finds them. */
+function withDeleted({ found, turns, all = Object.keys(turns), complete = true }) {
+  const asked = [];
+  return { asked,
+    search: async () => found,
+    recent: async () => all.map((id) => gem(id, found.find((c) => c.id === id)?.title || 'Other')),
+    list: async () => { asked.push('list'); return { chats: all.map((id) => gem(id, '')), next: complete ? null : 'more' }; },
+    read: async (id) => {
+      asked.push(id);
+      if (!turns[id]) throw Object.assign(new Error('deleted'), { code: 'gone' });
+      return { url: `${HOST}/app/${id}`, next: null, turns: turns[id] };
+    } };
+}
+const [REAL, GONE1, GONE2, GONE3, SPIDER] = ['6b2490b8e69f', '9e5093b7c0b7', '2aeb7f61fb3b', '546dac31c6f3', 'aa76520f5785'];
+const spiderTurns = [{ role: 'You', text: 'do you where this is from?\n[file: picture]', files: [{ name: 'picture.png', url: 'https://lh3.googleusercontent.com/x', picture: true }] },
+  { role: 'Gemini', text: 'Recent Reddit posts discuss it alongside Avengers: Doomsday / Secret Wars speculation.' }];
+
+test('deleted chats that Gemini still finds do not hide the right one', async () => {
+  const snippet = 'discuss it alongside Avengers: Doomsday / Secret Wars';
+  for (const withSnippet of [true, false]) {
+    direct = withDeleted({
+      found: [{ ...gem(REAL, 'Doomsday Photo Retrieval'), snippet: 'that one old doomsday photo' }, gem(GONE1, 'Doomsday Movie Leak'), gem(GONE2, 'Doomsday Image Retrieval'),
+        gem(GONE3, 'Doomsday Image Retrieval'), { ...gem(SPIDER, 'Spider-Man Image Origin'), snippet: withSnippet ? snippet : '' }],
+      turns: { [REAL]: [{ role: 'You', text: 'yo gemini can you get me that one old doomsday photo from chatgpt' }, { role: 'Gemini', text: '[[chatgpt: doomsday photo]]' }], [SPIDER]: spiderTurns },
+    });
+    mostTabs = 0;
+    try {
+      const r = await run({ request: 'the doomsday image', files: true });
+      assert.equal(r.type, 'done', r.text);
+      const spider = r.chats.find((c) => c.title === 'Spider-Man Image Origin');
+      assert.ok(spider?.strong, JSON.stringify(r.chats.map((c) => c.title)));
+      assert.equal(spider.files[0].name, 'picture.png');
+      assert.ok(r.others.every((c) => c.title === 'Doomsday Photo Retrieval'), 'deleted chats are not offered');
+      assert.ok(direct.asked.length <= 5, `no more requests than before: ${direct.asked}`);
+      assert.ok(mostTabs <= 1, 'does not start opening pages');
+      if (withSnippet) assert.deepEqual(direct.asked.slice(0, 2), [REAL, SPIDER], 'chats with the words inside go first');
+    } finally { direct = null; }
+  }
+});
+
+test('all accounts, however many: one tab is enough, and one that fails does not slow down the rest', async () => {
+  const slow = [];
+  direct = {
+    search: async (q, n) => {
+      if (n > 7) throw Object.assign(new Error('not signed in'), { code: 'no_account' });
+      if (n === 1) { slow.push(n); throw Object.assign(new Error('odd reply'), { code: 'direct_failed' }); }
+      return [gem(`eeeeeeeeee1${n}`, `Kayak ${n}`)];
+    },
+    recent: async () => [], list: async () => ({ chats: [], next: null }),
+    read: async (id) => ({ url: `${HOST}/app/${id}`, next: null, turns: [{ role: 'You', text: 'the purple kayak' }] }),
+  };
+  geminiSearch = () => [];
+  const first = nextId;
+  try {
+    const r = await run({ request: 'purple kayak', account: 'all' });
+    assert.equal(r.type, 'done', r.text);
+    assert.equal(r.chats.length + r.others.length >= 7, true, JSON.stringify([r.chats.length, r.others.length, r.failed]));
+    assert.deepEqual(slow, [1], 'the last accounts are searched too, the fast way');
+    assert.ok(nextId - first <= 3, `${nextId - first} tabs were opened for eight accounts`);
+  } finally { direct = null; }
+});
+
+test('all accounts: those that never used Gemini are skipped without a word', async () => {
+  const asked = [];
+  direct = {
+    search: async (q, n) => { asked.push(n); if (n > 7) throw Object.assign(new Error('not signed in'), { code: 'no_account' }); return n === 7 ? [gem('eeeeeeeeee17', 'Kayak')] : []; },
+    recent: async (n) => { if (n === 3) throw Object.assign(new Error('never used'), { code: 'no_gemini' }); return []; },
+    read: async (id) => ({ url: `${HOST}/app/${id}`, next: null, turns: [{ role: 'You', text: 'the purple kayak' }] }),
+  };
+  const first = nextId;
+  try {
+    const r = await run({ request: 'purple kayak', account: 'all' });
+    assert.deepEqual([r.chats.map((c) => c.title), r.failed], [['Kayak'], []], r.text);
+    assert.ok(asked.includes(4) && asked.includes(7));
+    assert.equal(nextId - first, 1, 'one tab for all of them');
+  } finally { direct = null; }
+});
+
+test('a tab that shows an error page is loaded again', async () => {
+  direct = withDeleted({ found: [gem(REAL, 'Kayak')], turns: { [REAL]: [{ role: 'You', text: 'the purple kayak' }] } });
+  brokenPages = 1;
+  try {
+    const r = await run({ request: 'purple kayak' });
+    assert.equal(r.chats?.[0].title, 'Kayak', r.text);
+    assert.equal(calls.filter((c) => c.startsWith('reload')).length, 1);
+    brokenPages = 99;
+    const began = Date.now();
+    const bad = await run({ request: 'purple kayak' });
+    assert.equal(bad.code, 'no_page');
+    assert.match(bad.text, /internet connection/);
+    assert.ok(Date.now() - began < 10000, 'does not wait in front of it');
+  } finally { direct = null; brokenPages = 0; }
+});
+
+test('many deleted chats: never more requests than allowed', async () => {
+  for (const n of [4, 5, 6, 9]) {
+    const ids = Array.from({ length: n }, (_, i) => `dddddddddd${10 + i}`);
+    direct = withDeleted({ found: ids.map((id) => gem(id, 'Doomsday movie')), turns: { [REAL]: [{ role: 'You', text: 'hello' }] }, complete: false });
+    try {
+      const r = await run({ request: 'doomsday' });
+      assert.equal(r.type, 'done', r.text);
+      assert.ok(direct.asked.length <= 5, `${n}: ${direct.asked.length}`);
+    } finally { direct = null; }
+  }
+});
+
+test('if only deleted chats fit, it says so', async () => {
+  for (const complete of [true, false]) {
+    direct = withDeleted({ found: [gem(GONE1, 'Doomsday Movie Leak'), gem(GONE2, 'Doomsday Image Retrieval')], turns: { [REAL]: [{ role: 'You', text: 'hello' }] }, complete });
+    try {
+      const r = await run({ request: 'doomsday' });
+      assert.equal(r.type, 'done', r.text);
+      assert.deepEqual([r.chats.length, r.others.length], [0, 0]);
+      assert.match(r.notes.join(' '), /they were deleted/);
+      assert.ok(direct.asked.length <= 5, String(direct.asked));
+    } finally { direct = null; }
+  }
+});
+
+test('a chat that is still in your list is not called deleted: its page is tried', async () => {
+  direct = withDeleted({ found: [gem(GONE1, 'Doomsday Movie Leak')], turns: {}, all: [GONE1] });
+  geminiSearch = () => [gem(GONE1, 'Doomsday Movie Leak')];
+  chatText = { [GONE1]: 'where is the doomsday movie leak from' };
+  try {
+    const r = await run({ request: 'doomsday' });
+    assert.equal(r.chats[0]?.title, 'Doomsday Movie Leak', r.text);
+    assert.ok(calls.includes(`read ${GONE1}`));
   } finally { direct = null; }
 });
 
