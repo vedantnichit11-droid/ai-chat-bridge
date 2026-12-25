@@ -1,6 +1,7 @@
 // Runs sites/gemini-api.js against made-up replies in the layout of Gemini's real ones.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { codeIn } from '../lib/code.js';
 import { readFileSync } from 'node:fs';
 import '../sites/gemini-files.js';
 
@@ -82,6 +83,50 @@ test('reads messages in order, with files and the picked answer', async () => {
   assert.equal(page.next, 'older');
   assert.match((await api.layout())[0], /<name>\.pdf/);
   assert.deepEqual([page.made, page.used], [undefined, 9000], 'the start is not known until the first message is loaded');
+});
+
+test('what Gemini wrote in Canvas is part of its answer', async () => {
+  const api = await load();
+  const page = (title) => `<!DOCTYPE html>\n<html>\n<head><title>${title}</title></head>\n<body>\n\n\n<h1>${title}</h1>\n</body>\n</html>`;
+  const canvas = (title, text, name = null) => { const d = Array(15).fill(null); [d[0], d[2], d[4], d[9]] = ['id', title, text, name]; return d; };
+  const read = async (text, ...docs) => {
+    const t = turn('make a site', text, 1);
+    t[3][0][1][30] = docs;
+    answer = () => [200, reply('hNvQHb', [[t], null])];
+    return (await api.read(ID, 0)).turns[1].text;
+  };
+  const chip = (n) => `http://googleusercontent.com/immersive_entry_chip/${n}`;
+  const one = await read(`Here it is:\n\n${chip(0)}\n\nReady for ChatGPT.`, canvas('My Site', `\`\`\`html\n${page('A')}\n\`\`\``, 'index.html'));
+  assert.deepEqual(codeIn(one), [{ name: 'index.html', text: page('A') }], 'exactly as it was written');
+  assert.match(one, /^Here it is:[^]*Ready for ChatGPT\.$/);
+  assert.doesNotMatch(one, /picture|googleusercontent/);
+  const two = await read(`${chip(1)}\n${chip(0)}`, canvas('Shop', `\`\`\`html\n${page('B')}\n\`\`\``, 'shop.html'), canvas('About', `\`\`\`html\n${page('C')}`, 'about.html'));
+  assert.deepEqual(codeIn(two).map((f) => f.name), ['about.html', 'shop.html'], 'also one that is not finished');
+  assert.equal(await read(`Done.\n${chip(0)}`, canvas('Bees', '# Bees\nThey fly.')), 'Done.\n\n[canvas: Bees]\n# Bees\nThey fly.');
+  assert.equal(await read('No link here.', canvas('Bees', 'They fly.')), 'No link here.\n\n[canvas: Bees]\nThey fly.');
+  assert.equal(await read(`${chip(0)}\n${chip(2)}`, null, 'x', canvas('Bees', 'They fly.')), '(picture)\n\n[canvas: Bees]\nThey fly.', 'one it cannot read is no problem');
+});
+
+test('a PDF that Gemini made is a file of the chat, with its text', async () => {
+  const api = await load();
+  const d = Array(35).fill(null);
+  [d[0], d[2], d[9], d[10], d[32]] = ['id', 'Bees & Honey: A Guide', 'bees_guide.html', 26, [null, 1, '<!DOCTYPE html><html><head><title>x</title><style>p{}</style></head><body><h1>Bees</h1><table><tr><td>Legs</td><td>6</td></tr></table><p>Honey &amp; wax</p><svg><text>7</text></svg></body></html>']];
+  const t = turn('make a pdf about bees', 'Here it is.\nhttp://googleusercontent.com/immersive_entry_chip/0', 1);
+  t[3][0][1][30] = [d];
+  answer = () => [200, reply('hNvQHb', [[t], null])];
+  const said = (await api.read(ID, 0)).turns[1];
+  assert.deepEqual(said.files.map((f) => [f.name, f.as, f.text]), [['Bees & Honey A Guide.html', 'PDF', d[32][2]]]);
+  assert.equal(said.text, 'Here it is.\n\n[document: Bees & Honey A Guide]\nBees\nLegs | 6 |\nHoney & wax\n[file: Bees & Honey A Guide.html]');
+});
+
+test('the documents in the library, with the chat each one is from', async () => {
+  const api = await load();
+  const node = { artifactType: 'TYPE_MY_STUFF_CANVAS_PDF', title: 'Bees', lastUpdateTimestamp: '2026-12-04T14:00:00Z', responseIdentifier: { conversationId: `c_${ID}` } };
+  answer = () => [200, JSON.stringify([{ data: { viewer: { documents: { edges: [{ node }, { node: { title: 'no chat' } }, {}] } } } }])];
+  assert.deepEqual(await api.documents(2), [{ id: ID, title: 'Bees', type: 'PDF', used: Date.parse('2026-12-04T14:00:00Z') }]);
+  assert.ok(asked.length === 1 && asked[0].path.startsWith('/u/2/'));
+  answer = () => [200, '[{"errors":[{}]}]'];
+  await assert.rejects(api.documents(0), { code: 'direct_failed' });
 });
 
 test('Gemini\'s formatting tags are turned into plain text, but code is left alone', async () => {

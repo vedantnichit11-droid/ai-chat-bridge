@@ -21,7 +21,8 @@ function search(query) {
     return { c, n: matchedWords(`${c.title}\n${c.turns.map((t) => t.text).join('\n')}`, words).length + matchedWords(c.title, words).length, snippet: hits[0].n ? hits[0].t.text.slice(0, 200) : '' };
   }).filter((x) => x.n >= words.length / 2).sort((a, b) => b.n - a.n || b.c.used - a.c.used).slice(0, 10).map((x) => listed(x.c, x.snippet));
 }
-const site = { search, recent: () => newest.slice(0, 30).map((c) => listed(c)), list: () => ({ chats: newest.map((c) => listed(c)), next: null }), layout: () => [],
+let until = Infinity; // for a list that ends earlier
+const site = { search, recent: () => newest.filter((c) => c.used <= until).slice(0, 30).map((c) => listed(c)), list: () => ({ chats: newest.map((c) => listed(c)), next: null }), layout: () => [],
   read: (id) => { const c = chats.find((x) => x.id === id); return { url: c.url, turns: c.turns, next: null, used: c.used }; } };
 
 let connect;
@@ -123,6 +124,17 @@ if (process.argv[2] === 'show') {
     assert.deepEqual((await files({ ask: 'doomsday image', message: 'get me the doomsday image from gemini' })).sort(), [['cat_wallpaper.png', true], ['mountain.png', true], ['spider_dark.png', false], ['spider_doomsday.png', false]]);
     assert.ok((await files({ ask: 'bakery website files', message: 'get my bakery website files from gemini' })).every(([, maybe]) => !maybe));
     assert.deepEqual([fileType('java file of the bank account'), fileType('javascript file of the bank account'), isType('Bank.java', 'Java'), isType('bank.js', 'Java')], ['Java', 'JavaScript', true, false]);
+  });
+
+  test('a file without a topic: only the parts of the chat where such a file is', async () => {
+    until = Date.parse('2026-12-19'); // the bakery is among the newest ones
+    const { chats: [c] } = await ask({ ask: 'the html file the file', message: 'work on the html file from gemini and add a picture in the file' });
+    until = Infinity;
+    assert.equal(c.title, 'Bakery Website');
+    assert.match(c.excerpt, /make a bakery website/);
+    assert.doesNotMatch(c.excerpt, /my dog|Bruno/);
+    assert.match(c.full, /Bruno/, 'the rest can still be attached');
+    assert.deepEqual(c.files.filter((f) => f.fits && !f.maybe).map((f) => f.name), ['index.html']);
   });
 
   test('"the latest chat" is one chat, and not the one you are in', async () => {

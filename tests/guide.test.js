@@ -3,9 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPage } from './browser.js';
 
-test('a click on Mr Octi: three questions and "Is it working?", and nothing about an app you don’t use', async () => {
+test('a click on Mr Octi: three questions, the guide and "Is it working?", and nothing about an app you don’t use', async () => {
   const r = await runPage(`${new URL('./guide.html', import.meta.url).href}?simple`);
-  assert.deepEqual(r, { buttons: 4, last: ['Is ChatGPT working?', 'primary'], other: 0, empty: false, finish: ['Continue in Claude', 'Not now'] });
+  assert.deepEqual(r, { buttons: 5, last: ['Is ChatGPT working?', 'primary'], other: 0, empty: false, finish: ['Continue in Claude', 'Not now'] });
+});
+
+test('a new page that shows another message box first', async () => {
+  const r = await runPage(`${new URL('./guide.html', import.meta.url).href}?slow`);
+  assert.deepEqual(r, { question: 'What was I working on recently in Gemini?' });
 });
 import '../sites/guide.js';
 
@@ -16,7 +21,11 @@ for (const app of ['chatgpt', 'gemini', 'claude']) test(`Mr Octi sets up ${app}`
   const other = app === 'chatgpt' ? 'gemini' : 'chatgpt';
   const next = app === 'chatgpt' ? 'gemini' : 'chatgpt';
   assert.equal(r.error, undefined);
-  assert.deepEqual(r.hello, [true, true, true, 'Mr Octi', 0], 'the risks are mentioned, and nothing is searched');
+  assert.deepEqual(r.hello, [true, false, true, 'Mr Octi', 0], 'the risks are mentioned, nothing has to be set up, and nothing is searched');
+  assert.deepEqual(r.example, [`Mr Octi, get my latest ${NAME[other]} chat`, false], 'an example goes into the message box');
+  assert.deepEqual(r.tour, [['2 of 4: Get files and pictures', 3, 'primary', true], ['3 of 4: Let them work together', 3, 'primary', true], ['4 of 4: If something is wrong', 4, null, false]], 'the guide goes on after you tried something');
+  assert.deepEqual([r.after, r.again], [[false, 0], '1 of 4: Find an old chat'], 'and it can be read again');
+  assert.deepEqual(r.fine, [false, ''], 'without the setup nothing is wrong');
   assert.equal(r.filled, true, 'the right instructions');
   if (app === 'chatgpt') assert.equal(r.notSent, 0, 'you press Send');
   else assert.deepEqual([r.steps, r.resumes], [app === 'gemini' ? 4 : 3, 'paste'], 'the steps come back if the settings load the page again');
@@ -32,6 +41,10 @@ for (const app of ['chatgpt', 'gemini', 'claude']) test(`Mr Octi sets up ${app}`
   assert.match(r.broken, /can’t read your .* chats: Slow down/);
   assert.equal(r.draft, 'my draft');
   assert.deepEqual(r.other, [true, false]);
+});
+
+test('he says hello once, and never asks again to set up an app', async () => {
+  assert.deepEqual(await runPage(`${new URL('./guide.html', import.meta.url).href}?known`), { open: false });
 });
 
 test('what he remembers', async () => {

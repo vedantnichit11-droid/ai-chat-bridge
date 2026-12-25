@@ -46,12 +46,13 @@ function say(who, text) {
   return turn;
 }
 document.querySelector('button').addEventListener('click', () => { sent.push(composer.textContent); say('user', composer.textContent); composer.textContent = ''; });
-composer.addEventListener('paste', (e) => {
+function onPaste(e) {
   if (!e.clipboardData.files.length) return;
   e.preventDefault();
   for (const f of e.clipboardData.files) { const card = document.createElement('div'); card.className = 'file-preview'; card.textContent = f.name; document.getElementById('cards').append(card);
     if (scene.startsWith('gemini')) { card.className = 'x9f619'; card.innerHTML = '<button type="button" aria-label="Remove file"></button>'; composer.parentElement.append(card); } }
-});
+}
+composer.addEventListener('paste', onPaste);
 const GOAL = 'Create a bakery website. You do the HTML, let Claude do the CSS and Gemini the JavaScript.';
 const steps = [{ site: 'chatgpt', task: 'the HTML' }, { site: 'claude', task: 'the CSS' }, { site: 'chatgpt', last: true }];
 const file = (name) => ({ name, text: `/* ${name} */`, by: 'claude' });
@@ -74,9 +75,17 @@ if (NEW) {
   likeNewGemini(composer);
 }
 if (scene === 'gemini-arrive') work = { goal: GOAL, steps: [{ site: 'chatgpt', task: '' }, { site: 'gemini', task: 'the essay', only: true }], at: 1, files: [{ name: 'dog.txt', text: 'woof', by: 'chatgpt' }], note: 'You: draw a dog', chats: {}, sent: false };
+// ChatGPT brings back an old text that was not sent: before the work comes, or after it.
+const OLD = 'I am building something with several AI assistants, one after another. This is what I asked for at the start: “an old form”';
+if (scene === 'draft') composer.textContent = OLD;
+if (scene === 'draft-yours') composer.textContent = 'my own words';
 const LATE = ['late', 'own'].includes(scene); // the message box is not the usual one, and is not there yet
 if (LATE) { composer.removeAttribute('id'); composer.hidden = true; }
-if (['arrive', 'filled', 'mixed', 'drop'].includes(scene) || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
+// ChatGPT's new page starts with an empty message that nobody sees and another message box, and takes them away again.
+if (scene === 'arrive') { const early = document.createElement('div'); early.hidden = true; early.innerHTML = '<div data-message-author-role="user"></div>'; document.getElementById('log').append(early); composer.hidden = true;
+  const first = Object.assign(document.createElement('textarea'), { id: 'pending-home-input' }); first.style.width = '400px'; composer.before(first); setTimeout(() => { early.remove(); first.remove(); composer.hidden = false; }, 9000); }
+if (['arrive', 'filled', 'mixed', 'drop', 'redrawn', 'draft', 'draft-yours'].includes(scene) || LATE) work = { goal: GOAL, steps: [{ site: 'claude', task: 'the HTML' }, { site: 'chatgpt', task: 'the CSS' }, { site: 'claude', last: true }], at: 1, files: [file('index.html')], note: 'I made it.', chats: { claude: '/chat/1' }, sent: false };
+if (scene === 'redrawn') work.left = [file('peace.html')];
 if (scene === 'back') { say('user', GOAL); say('assistant', 'Here is the HTML.'); work = { goal: GOAL, steps, at: 2, files: [file('index.html'), file('style.css')], note: '', chats: {}, path: location.pathname, sent: false }; }
 if (scene === 'limit-arrive') {
   work = { goal: 'a big shop', steps: [{ site: 'claude', task: '', stopped: 'all' }, { site: 'chatgpt', task: '', rescue: 'all' }], at: 1, files: [file('index.html')], note: 'I made half.', chats: { claude: '/chat/1' }, sent: false };
@@ -84,7 +93,7 @@ if (scene === 'limit-arrive') {
   banner('You’ve reached your limit. Try again in 2 hours.');
 }
 if (scene === 'limit-old') { say('user', 'build a shop'); say('assistant', 'Here it is.'); banner('You’ve hit your limit · resets in 2 hours'); }
-const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop', 'limit-arrive', 'limit-fresh'].includes(scene) && !LATE && /team\.html/.test(path) };
+const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop', 'redrawn', 'draft', 'draft-yours', 'limit-arrive', 'limit-fresh'].includes(scene) && !LATE && /team\.html/.test(path) };
 </script>
 <script src="../sites/buddy.js"></script>
 <script src="../sites/limit.js"></script>
@@ -96,7 +105,7 @@ const inChat = { test: (path) => !['arrive', 'filled', 'mixed', 'drop', 'limit-a
 if (NEW) document.write('<script src="../sites/gemini-ask.js"><\/script>');
 else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, inChat, SEL: {
   reply: '[data-message-author-role="assistant"]', user: '[data-message-author-role="user"]', line: 'main p',
-  composer: '#prompt-textarea', send: 'button[data-testid="send-button"]' } });
+  composer: '#prompt-textarea', early: '#pending-home-input', send: 'button[data-testid="send-button"]' } });
 </script>
 <script>
 (async () => {
@@ -350,6 +359,38 @@ else __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude'
     say('assistant', 'I can’t do that here, but you can upload the picture to Gemini.');
     await wait(3000);
     r.useful = open();
+  } else if (scene === 'draft') {
+    await until(() => /bakery/.test(composer.textContent));
+    r.first = [composer.textContent, document.getElementById('cards').textContent];
+    await wait(2000);
+    composer.textContent = OLD;
+    await until(() => /bakery/.test(composer.textContent));
+    r.again = [composer.textContent, document.getElementById('cards').textContent];
+  } else if (scene === 'draft-yours') {
+    await until(() => buttons().includes('Replace it'));
+    r.asked = [text(), composer.textContent];
+    button('Replace it').click();
+    await until(() => /bakery/.test(composer.textContent));
+    r.first = [composer.textContent, document.getElementById('cards').textContent];
+  } else if (scene === 'redrawn') {
+    // The page was still starting: it puts a new, empty message box there, and the files are gone.
+    await until(() => /Attached/.test(text()));
+    const fresh = composer.cloneNode(false);
+    fresh.addEventListener('paste', onPaste);
+    composer.replaceWith(fresh);
+    document.getElementById('cards').replaceChildren();
+    await until(() => fresh.textContent);
+    r.again = [fresh.textContent.slice(0, 90), document.getElementById('cards').textContent];
+    fresh.textContent = ''; // only the text this time
+    await until(() => fresh.textContent);
+    r.text = [fresh.textContent.slice(0, 90), document.getElementById('cards').textContent];
+    fresh.textContent = 'my own words';
+    await wait(1800);
+    r.own = fresh.textContent;
+    r.left = [text()];
+    button('Add it too').click();
+    await until(() => /Added/.test(text()));
+    r.left.push(text(), document.getElementById('cards').textContent);
   } else if (scene === 'mixed') {
     await until(() => /Attached/.test(text()));
     r.filled = [text(), composer.textContent.slice(0, 90)];

@@ -3,10 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runPage } from './browser.js';
 
-test('the buddy', async () => {
-  const r = await runPage(new URL('./buddy.html', import.meta.url).href);
+for (const [day, hat] of [['2026-07-01', ''], ['2026-12-25', 'santa'], ['2027-01-01', 'party']]) test(`the buddy on ${day}`, async () => {
+  const r = await runPage(`${new URL('./buddy.html', import.meta.url).href}?${day}`);
   assert.equal(r.error, undefined);
-  assert.deepEqual([r.different, r.onlyKnownColors], [10, true]);
+  assert.deepEqual([r.hat, r.different, r.onlyKnownColors], [hat, 18, true]);
   assert.deepEqual(r.arms, [[0, 0, 0], [0, 1, 0], [1, 0, 1]], 'an extra arm in the color of each app it works with');
   assert.equal(r.grows, true);
   assert.deepEqual(r.colors, [['gemini'], ['gemini'], []], 'it keeps the color until it is done');
@@ -21,6 +21,8 @@ test('the buddy', async () => {
   assert.ok(r.returned);
   assert.ok(r.happy, 'a happy moment is not cut short');
   assert.deepEqual([r.stillAwake, r.asleep, r.awake], [true, true, true]);
+  assert.deepEqual([r.yawns, r.looks, r.passing, r.petted, r.held, r.dropped, r.bored], [true, 3, 'idle', true, true, true, true]);
+  assert.equal(r.working, 'search', 'petting does not interrupt its work');
   assert.equal(r.off, false);
   assert.deepEqual(r.on, [true, [24, 12]]);
 });

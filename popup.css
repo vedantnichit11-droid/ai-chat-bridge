@@ -56,8 +56,10 @@ button:hover { background: var(--ink); color: var(--sand); }
 details { margin-top: 22px; border: 2px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); }
 summary { padding: 10px 12px; background: var(--ink); color: var(--sand); font-weight: 700; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
 .body { padding: 14px 12px; }
-#appsTag { margin: 22px 0 8px; }
-#apps { margin: 0; padding: 0; border: 2px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); list-style: none; }
+#howTag { margin: 22px 0 6px; }
+#how, .body > p:first-child { margin: 0 0 12px; }
+details + details { margin-top: 14px; }
+#apps { margin: 0; padding: 0; border: 2px solid var(--ink); list-style: none; }
 #apps li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-bottom: 2px solid var(--ink); font-weight: 700; }
 #apps li:last-child { border-bottom: 0; }
 #apps small { display: block; font-weight: 400; font-size: 11px; }

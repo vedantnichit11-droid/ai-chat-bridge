@@ -10,6 +10,7 @@ globalThis.__acbBridge({
     line: 'main p, main code, main pre', // used only if no reply is found
     composer: '#prompt-textarea, [data-composer-markdown][contenteditable="true"], '
       + '[data-composer-surface-variant] [contenteditable="true"], [data-composer-surface-variant] textarea',
+    early: '#pending-home-input, [data-startup-reply], textarea[name="prompt-textarea"]', // shown for a moment while a new page starts
     send: 'button[data-testid="send-button"], [data-composer-surface-variant] button[aria-label^="Send"]',
   },
 });

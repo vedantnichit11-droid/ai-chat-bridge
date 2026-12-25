@@ -12,7 +12,7 @@ Ask ChatGPT `find my Gemini chat about the budget app` and it finds it. It works
 
 ## Install
 
-You need a computer with Chrome or Brave. It takes about 5 minutes.
+You need a computer with Chrome or Brave. It takes about 2 minutes.
 
 **[⬇️ Download the ZIP](https://github.com/vedantnichit11-droid/ai-chat-bridge/archive/refs/heads/main.zip)**
 
@@ -23,7 +23,7 @@ You need a computer with Chrome or Brave. It takes about 5 minutes.
 3. Click **Load unpacked**.
 4. Choose the folder that has `fonts`, `icons`, `lib` and `sites` inside.
 
-ChatGPT opens, and **Mr Octi**, a little purple octopus, says hello in the corner. He helps you set up each app right there, tests it, and takes you to the next one.
+ChatGPT opens, and **Mr Octi**, a little purple octopus, says hello in the corner and shows you how to use him in four short steps. You can skip them, and there's nothing to set up. Just be logged in to the apps you want to use.
 
 ## Use
 
@@ -36,7 +36,7 @@ ChatGPT opens, and **Mr Octi**, a little purple octopus, says hello in the corne
 
 He understands plain English and typos. If he isn't sure what you mean, he asks. If your message is only for the AI, it goes there as usual.
 
-You can also just ask the AI and say the other app's name:
+**Optional: without his name.** If you'd like the AI to ask Mr Octi by itself when you forget his name, set it up once: click the extension's icon, open **Extra: without his name** and choose **Set up**. It takes a minute for each app. Then you can just say the other app's name:
 
 - In ChatGPT: `what was I working on in Gemini?`
 - In ChatGPT: `get the biology PDF from my Gemini chat`
@@ -47,9 +47,9 @@ You can also just ask the AI and say the other app's name:
 
 The AI replies with a code like `[[gemini: budget app]]`. That's normal. Mr Octi then tells you what it found. Click **Send**.
 
-<p align="center"><img src="docs/octopus.png" width="600" alt="Mr Octi, the purple octopus, in all his moods: waiting, looking in ChatGPT with a green arm, in Gemini with a blue one, in Claude with an orange one, and more"></p>
+<p align="center"><img src="docs/octopus.png" width="600" alt="Mr Octi, the purple octopus, in all his moods: waiting, thinking, being petted, blowing bubbles, looking in ChatGPT with a green arm, in Gemini with a blue one, in Claude with an orange one, and more"></p>
 
-**Mr Octi:** he grows an extra arm for each app he is looking in: green for ChatGPT, blue for Gemini and orange for Claude. Drag him to a corner or the middle of a side. He sticks there, and his speech bubble follows. Click him for three ready-made questions, such as "Latest update from Gemini", and to check that everything works. You get other ones each time. They go into the message box, and you press Send. Not sure if everything works? Click him and choose **Is ChatGPT working?** While he is saying something, a click puts the bubble away, and another click brings it back. To hide him, click the extension's icon and open **Options**. You then get a plain box in the corner.
+**Mr Octi:** he grows an extra arm for each app he is looking in: green for ChatGPT, blue for Gemini and orange for Claude. His eyes follow your mouse, he likes to be petted, and when nothing happens he hums or blows bubbles now and then. In December he wears a Santa hat. Drag him to a corner or the middle of a side. He sticks there, and his speech bubble follows. Click him for three ready-made questions, such as "Latest update from Gemini", for the short guide (**Show me how**), and to check that everything works. You get other questions each time. They go into the message box, and you press Send. Not sure if everything works? Click him and choose **Is ChatGPT working?** While he is saying something, a click puts the bubble away, and another click brings it back. To hide him, click the extension's icon and open **Options**. You then get a plain box in the corner.
 
 For files, tick the ones you want or click **Select all**, click **Attach and fill in**, wait for the upload, then press Send.
 
@@ -64,8 +64,9 @@ For files, tick the ones you want or click **Select all**, click **Attach and fi
 | Problem | Fix |
 |---|---|
 | Nothing happens | Refresh the page and ask again |
+| He found the wrong chat | Open Crosstalk, then **Options → Show log**. It says what he searched for and what was in each chat. Use a word from the chat's title or the file's name. |
 | Mr Octi misunderstood you | Say it in a short sentence with the app's name, such as `Mr Octi, send this chat to Claude`. He understands English best. |
-| The AI says it can't see your other chats | Click Mr Octi, then **Is ChatGPT working?** (or Gemini, or Claude). He tells you what is wrong and helps you fix it. |
+| The AI says it can't see your other chats | Start your message with `Mr Octi`. If it still doesn't work, click him, then **Is ChatGPT working?** (or Gemini, or Claude). He tells you what is wrong and helps you fix it. |
 | It found the wrong chat | Click **Not the right chat?** in the bubble and type words that are really in that chat, or part of the file name |
 | The AI ignores the extension, or looks in Google Drive | Wait a few seconds. If you named the other app, such as "from my ChatGPT chat", Mr Octi offers to search it. |
 | Pictures or files are missing | Tick them in the bubble before you send. Pictures ChatGPT found on the web may have expired. Then open that chat and save them yourself. If you ask for a kind of file, such as a PDF, and the chat has none, Mr Octi also looks at the names in your ChatGPT library. |
@@ -82,7 +83,7 @@ Still stuck? [Tell me here](../../issues) what happened.
 
 ## Privacy
 
-There's no server, no tracking and no ads. Mr Octi understands you with a tiny language model (0.3 MB) that runs inside the extension, so your messages to him don't leave your computer until he does what you asked. Your chats aren't saved to your computer. Your settings, your Google account names and emails, and when a used up limit is over stay in your browser.
+There's no server, no tracking and no ads. Mr Octi understands you with a tiny language model (0.3 MB) that runs inside the extension, so your messages to him don't leave your computer until he does what you asked. Your chats aren't saved to your computer. Crosstalk keeps a log of your last 100 questions, with the names of the chats and files it found, so you can see why it picked them. Open it with **Options → Show log**, where you can also empty it or turn it off. The log, your settings, your Google account names and emails, and when a used up limit is over stay in your browser.
 
 What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Google and Claude by Anthropic.
 
@@ -90,7 +91,7 @@ What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Googl
 
 Download the ZIP again, replace the old files, click **↻** on the extensions page, and refresh your ChatGPT, Gemini and Claude tabs.
 
-Mr Octi then asks if the apps already know him. If he has learned something new, he asks to replace his old instructions.
+If you set up an app and Mr Octi has learned something new, he asks to replace his old instructions there.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -98,11 +99,13 @@ Mr Octi then asks if the apps already know him. If he has learned something new,
 Plain JavaScript, no dependencies. Run the tests with `npm test` (Node.js 22.2+ and Chrome or Brave).
 
 - `sites/`: everything that depends on the three websites. Look here first if something breaks.
-- `sites/guide.js`: Mr Octi's setup and checks, with the text each AI gets.
+- `sites/guide.js`: Mr Octi's welcome, the optional setup and the checks, with the text each AI gets.
 - `sites/octi.js`: catches messages to Mr Octi and does what they say. `lib/understand.js` and `lib/brain.js` read them with the small model in `lib/model.bin`.
 - `sites/team.js` and `lib/team.js`: hand work from one AI to the next.
 - `lib/`: picks what to search for and which chats fit best.
+- `lib/job.js`: one chat can have several jobs in it. It finds the messages and files that belong to the one that is handed over.
 - `lib/trash.js`: trash management. It leaves out what does not belong to the question. `node tests/trash.test.js show` measures how well.
+- `lib/log.js`, `log.html`: your own log.
 - `background.js`: runs the searches.
 
 It uses the same requests the websites make, with your own login. Login tokens only go to the site they belong to and are never saved. If Gemini's requests change, it reads the normal pages in a background tab instead.

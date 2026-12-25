@@ -220,6 +220,23 @@ test('from ChatGPT to Claude to Gemini and back to the first chat', async () => 
   assert.deepEqual(did.splice(0).at(-1), 'reload 1', 'a page from before an update is loaded again');
 });
 
+test('a chat with several jobs: only what belongs to this one goes along', async () => {
+  // From a user: a contact form was handed over together with an older page and a program from the same chat.
+  const gemini = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://gemini.google.com/app/ab' };
+  tabs = [gemini];
+  const html = (title) => `Here is the page.\n\n**${title}.html**\n\`\`\`html\n<!DOCTYPE html>\n<html lang="en">\n<head>\n  <title>${title}</title>\n</head>\n<body>\n  <h1>${title}</h1>\n</body>\n</html>\n\`\`\``;
+  const said = 'create an html page with a contact form and give it to chatgpt to add css';
+  sites = { __acbGeminiApi: chat({ role: 'You', text: 'create a page about peace' }, { role: 'Gemini', text: html('peace') },
+    { role: 'You', text: 'write a python program' }, { role: 'Gemini', text: `\`\`\`python\n${Array.from({ length: 9 }, (_, i) => `print("a line of the program, number ${i}")`).join('\n')}\n\`\`\`` },
+    { role: 'You', text: said }, { role: 'Gemini', text: html('contact') }) };
+  const job = { goal: `create a page about peace … ${said}`, said: said.replace(/\s+/g, ''), steps: [{ site: 'gemini', task: 'create an html page with a contact form' }, { site: 'chatgpt', task: 'add css' }], at: 0, files: [] };
+  assert.deepEqual(await tell({ type: 'team-next', team: job, from: 'gemini', path: '/app/ab' }, gemini), { ok: true });
+  const next = Object.values(kept).find((t) => t.at === 1);
+  assert.deepEqual([next.files.map((f) => f.name), next.left.map((f) => f.name)], [['contact.html'], ['code.py', 'peace.html']]);
+  assert.doesNotMatch(compose(next), /peace|code\.py/, 'the next one does not hear about them');
+  did.splice(0);
+});
+
 test('a second time in the same chat: old files do not replace newer ones', async () => {
   const gpt = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/c/first' };
   tabs = [gpt];
@@ -359,6 +376,41 @@ test('when work cannot be handed over', async () => {
   assert.equal(await tell({ type: 'team-take' }, { id: 77 }), null);
 });
 
+test('the right tab, and what happens if the memory is full', async () => {
+  const from = { id: 1, windowId: 1, index: 0, status: 'complete', url: 'https://chatgpt.com/c/first' };
+  tabs = [from, { id: 2, windowId: 1, url: 'https://claude.ai/chat/other' }, { id: 3, windowId: 1, url: 'https://claude.ai/chat/mine' }];
+  heard = true;
+  Object.keys(kept).forEach((k) => delete kept[k]);
+  kept.reads = ['a chat that was read'];
+  const team = { goal: GOAL, steps, at: 0, files: [], chats: { claude: '/chat/mine' } };
+  const hand = () => tell({ type: 'team-next', team, from: 'chatgpt', path: '/c/first', plain: 'Done.' }, from);
+  assert.deepEqual(await hand(), { ok: true });
+  assert.deepEqual(did.splice(0), ['show 3', 'team 3'], 'the chat that worked on it before, and its window is not moved');
+  assert.deepEqual(Object.keys(kept).sort(), ['reads', 'team3'], 'other things in the memory stay');
+  // Full: the chats that were read can be read again, so they go first.
+  const { set } = chrome.storage.session;
+  const { remove } = chrome.tabs;
+  chrome.storage.session.set = async (o) => { if (kept.reads) throw new Error('full'); await set(o); };
+  assert.deepEqual([await hand(), 'reads' in kept, did.splice(0)], [{ ok: true }, false, ['show 3', 'team 3']]);
+  // The new page is quicker than the memory: it waits for its work.
+  chrome.storage.session.set = async (o) => { await new Promise((r) => setTimeout(r, 50)); await set(o); };
+  const { chats } = team;
+  delete team.chats;
+  const handed = hand();
+  while (!did.length) await new Promise((r) => setTimeout(r, 1));
+  assert.equal((await tell({ type: 'team-take' }, { id: 50 }))?.at, 1);
+  assert.deepEqual([await handed, did.splice(0)], [{ ok: true }, ['https://claude.ai/new']]);
+  team.chats = chats;
+  // Too much for it: you hear about it, and no empty page stays open.
+  chrome.storage.session.set = async () => { throw new Error('full'); };
+  chrome.tabs.remove = async (id) => { did.push(`close ${id}`); };
+  delete team.chats;
+  assert.match((await hand()).error, /too much/);
+  assert.deepEqual(did.splice(0), ['https://claude.ai/new', 'close 50']);
+  Object.assign(chrome.storage.session, { set });
+  Object.assign(chrome.tabs, { remove });
+});
+
 // ---- The page ----
 const page = (scene) => runPage(`${new URL('./team.html', import.meta.url).href}#${scene}`);
 
@@ -458,6 +510,31 @@ test('the page: work that comes back quickly, and a code without "next"', async 
   assert.match(b.filled[1], MARK, b.filled[0]);
   assert.match(b.mixed[0], /^ChatGPT is done\. Next, Claude/);
   assert.equal(b.mixed[1], 0, 'it does not search for the work');
+});
+
+test('the page: it clears the message box while it starts, so the work goes in again', async () => {
+  const r = await page('redrawn');
+  assert.equal(r.error, undefined);
+  assert.match(r.again[0], MARK);
+  assert.equal(r.again[1], 'index.html', 'with its file');
+  assert.match(r.text[0], MARK);
+  assert.equal(r.text[1], 'index.html', 'the file is still there, so it is not added twice');
+  assert.equal(r.own, 'my own words', 'what you write stays');
+  assert.match(r.left[0], /Left out, because it is from something else in that chat: peace\.html\./);
+  assert.match(r.left[1], /^Added peace\.html\./);
+  assert.equal(r.left[2], 'index.htmlpeace.html');
+});
+
+test('the page: an old text that was not sent', async () => {
+  const [a, b] = await Promise.all([page('draft'), page('draft-yours')]);
+  assert.deepEqual([a.error, b.error], [undefined, undefined]);
+  for (const [text, file] of [a.first, a.again, b.first]) {
+    assert.match(text, MARK);
+    assert.doesNotMatch(text, /an old form|my own words/);
+    assert.equal(file, 'index.html', 'with its file, once');
+  }
+  assert.match(b.asked[0], /other text in it\. Should I replace it with ChatGPT’s part\?/);
+  assert.equal(b.asked[1], 'my own words', 'yours stays until you say so');
 });
 
 test('the page: the menu stays simple when no work is waiting', async () => {

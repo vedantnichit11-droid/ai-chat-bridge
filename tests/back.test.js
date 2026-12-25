@@ -28,4 +28,5 @@ test('results go to the chat that asked, also after you left it', async () => {
   assert.deepEqual(r.auto, ['/chat/bb', true]);
   assert.match(r.asked, /Use these to answer what I asked: “find my notes from chatgpt”/);
   assert.deepEqual(r.hand, [true, false, true], 'work is never handed over from the wrong chat');
+  assert.deepEqual(r.slow, [[['/chat/aa', true]]], 'a page that is slow is not written to before the chat is there');
 });

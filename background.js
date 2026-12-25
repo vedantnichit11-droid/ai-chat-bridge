@@ -1,6 +1,7 @@
-import { parseTasks, parseRequest, leftover, fileType, isType, asksForFiles, asksForCode, wantsSeveral, amountOf, resultType, withoutType, topicWords, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
+import { parseTasks, parseRequest, leftover, fileType, isType, isKind, fileFit, asksForFiles, asksForCode, wantsSeveral, amountOf, resultType, withoutType, topicWords, aboutTime, placeIn, asksTaste, isTaste, withTaste, MAX_TASKS } from './lib/text.js';
 import { timeFit } from './lib/dates.js';
 import { findChats, pick, shares } from './lib/find.js';
+import { writeLog } from './lib/log.js';
 import { belonging, worthShowing, worthCutting } from './lib/trash.js';
 import { BridgeError, closeTabs, share } from './lib/tabs.js';
 import { geminiSource, chatgptSource, claudeSource, geminiFile, webPicture, health } from './lib/sources.js';
@@ -63,14 +64,13 @@ function askToRefresh(news) {
 }
 
 // New people meet Mr Octi in ChatGPT, see sites/guide.js. Updates open nothing.
-chrome.runtime.onInstalled.addListener(({ reason, previousVersion }) => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === 'install' || reason === 'update') {
     // Only a note: refreshing by itself could lose what you were typing.
     chrome.tabs.query({ url: ['https://chatgpt.com/*', 'https://gemini.google.com/*', 'https://claude.ai/*'] })
       .then((tabs) => tabs.forEach((t) => chrome.scripting.executeScript({ target: { tabId: t.id }, func: askToRefresh, args: [reason === 'install' ? 'Mr Octi is here.' : 'Mr Octi was updated.'] }).catch(() => {}))).catch(() => {});
   }
   if (reason === 'install') chrome.tabs.create({ url: 'https://chatgpt.com/' });
-  if (reason === 'update' && /^0\.(\d|1\d|2[01])\./.test(previousVersion)) chrome.storage.local.set({ upgraded: true }); // these had a setup page
 });
 
 // "Is it working?" Mr Octi asks if your chats in this tab can be read. The chats themselves are not passed on.
@@ -165,6 +165,8 @@ chrome.runtime.onConnect.addListener((port) => {
     closeTabs(job);
   });
   port.onMessage.addListener(async ({ asks, account, message, skip }) => {
+    const trace = []; // what was done, in plain words, for your own log
+    const inLog = (lines) => writeLog(port.sender?.tab, { kind: 'search', said: message || words, seconds: Math.round((Date.now() - started) / 1000), lines: [`Looking for: ${asks.map((a) => `“${a.request}” in ${NAMES[a.source]}`).join(', ')}${type ? ` (${type})` : ''}`, ...trace, ...lines] });
     job.skip = skip; // the chat you are in: you do not mean that one
     const started = Date.now();
     const several = asks.length > 1; // more than one assistant
@@ -182,7 +184,7 @@ chrome.runtime.onConnect.addListener((port) => {
       const tasks = parsed.map((t) => ({ ...(wanted ? aboutTime(t, type) : t), type, place: t.place || placeIn(message), one: !t.count && !type && !t.range && (ONE.test(message) || ONE.test(request)) }))
         .map((t) => (!wanted && (asksTaste(message) || t.words.some(isTaste)) ? withTaste(t) : t));
       if (tasks[0].mode === 'empty') throw new BridgeError('empty', 'There were no words to search for.');
-      const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
+      const options = { status: (text) => send({ type: 'status', text: several ? `${NAMES[source]}: ${text}` : text }), log: searches, trace, total: Math.floor(TOTAL / asks.length), whole: WHOLE.test(message) };
       const result = direct[source]
         ? await findAll(tasks, options, (task, opts) => findChats(task, besides(job, direct[source](job, files || code)), opts), type)
         : await oneAtATime(job, options.status, () => findAll(tasks, options, async (task, opts) => {
@@ -208,10 +210,14 @@ chrome.runtime.onConnect.addListener((port) => {
         await closeTabs(job);
       }
       if (!results.length) throw firstError;
-      send({ type: 'done', ...(several ? together(results) : results[0]), failed: [...failed, ...results.flatMap((r) => r.failed)], tasks: undefined,
+      const all = several ? together(results) : results[0];
+      inLog([...all.chats.map((c, i) => `${i ? 'Also found' : 'Found'}: “${c.title}”${c.strong ? '' : ' (not sure)'}${c.files.some((f) => f.fits) ? `, with ${c.files.filter((f) => f.fits).map((f) => f.name).join(', ')}` : ''} ${c.url}`),
+        ...(all.chats.length ? [] : ['Found nothing']), ...(all.others.length ? [`Could also be: ${all.others.map((o) => `“${o.title}”`).join(', ')}`] : [])]);
+      send({ type: 'done', ...all, failed: [...failed, ...results.flatMap((r) => r.failed)], tasks: undefined,
         wanted, code, several: wantsSeveral(words, message, type), amount: amountOf(words, message, type), fileType: type, report: report() });
     } catch (e) {
       const code = e.code || 'unexpected';
+      if (code !== 'cancelled') inLog([`Did not work: ${e.message}`]);
       send({ type: 'error', code, text: e.message, report: { ...report(), code } });
     } finally {
       await closeTabs(job);
@@ -234,7 +240,7 @@ const STOP = new Set(['blocked', 'rate_limit', 'login', 'no_account']);
 const FEWER = { searches: 3, reads: 3 }; // per topic, when there are several
 
 /** At most ten, so the kind you asked for ('ZIP') goes first. */
-const pickFiles = (files = [], type = '', keep = null) => files.map((f) => ({ ...f, fits: isType(f.name, type), ...(keep && f.turn !== undefined && !keep.has(f.turn) ? { maybe: true } : {}) }))
+const pickFiles = (files = [], type = '', keep = null) => files.map((f) => ({ ...f, fits: isKind(f, type), ...(keep && f.turn !== undefined && !keep.has(f.turn) ? { maybe: true } : {}) }))
   .sort((a, b) => b.fits - a.fits || !!a.maybe - !!b.maybe).slice(0, MAX_FILES);
 
 /** The same chat can have two addresses: with and without the account number. */
@@ -291,7 +297,7 @@ async function findAll(tasks, options, find, type) {
 
   const [task] = tasks;
   const topic = topicWords(task.words, type);
-  const rest = !many && !stopped && task.mode === 'search' && !/["“]/.test(task.topic || '') && shown[0]?.strong && leftover(task.words, [...shown[0].matched, ...(shown[0].files.some((f) => isType(f.name, type)) ? task.words.filter((w) => !topic.includes(w)) : [])]);
+  const rest = !many && !stopped && task.mode === 'search' && !/["“]/.test(task.topic || '') && shown[0]?.strong && leftover(task.words, [...shown[0].matched, ...(shown[0].files.some((f) => isKind(f, type)) ? task.words.filter((w) => !topic.includes(w)) : [])]);
   if (rest && rest.some((w) => topic.includes(w) && !/^\d+$/.test(w))) { // "1 pdf upload" is no topic: that would find any PDF
     const second = { ...parseRequest(rest.join(' ')), range: task.range, exclude: task.exclude };
     try {
@@ -353,10 +359,14 @@ const TIME = {
 /** Strong matches if there are any, otherwise the best weak ones. "My first budget chat" also puts them in order of time. */
 function choose(chats, parsed, max) {
   let best = chats;
+  const topic = topicWords(parsed.words, parsed.type);
+  const fit = (c) => (parsed.type ? fileFit(c, topic, parsed.type) : 0);
+  const hasKind = (c) => c.files.some((f) => isKind(f, parsed.type));
+  const surest = Math.max(0, ...chats.filter((c) => c.strong).map(fit));
   if (parsed.mode === 'search') {
     const kept = chats.filter((c) => !c.unwanted);
     const sorted = [...(kept.length ? kept : chats)].sort((a, b) => b.score - a.score);
-    const hasType = (c) => !!c.files?.some((f) => isType(f.name, parsed.type));
+    const hasType = (c) => !!c.files?.some((f) => isKind(f, parsed.type));
     let strong = sorted.filter((c) => c.strong);
     if (parsed.range) { // chats from the time you named, or else those that could be
       const fit = Math.max(...strong.map((c) => timeFit(c, parsed.range)));
@@ -366,19 +376,21 @@ function choose(chats, parsed, max) {
       const clear = strong.filter((c) => c.clear);
       strong = (clear.length ? clear : strong).sort(TIME[parsed.order]);
     }
-    strong.sort((a, b) => hasType(b) - hasType(a)); // the chat with the ZIP first
+    if (parsed.type) strong.sort((a, b) => fit(b) - fit(a)); // the chat with the ZIP first, if it is the ZIP you mean
     best = strong.length ? strong : sorted;
     // The best match, then every other chat with a ZIP, in case that is the one you meant. Only then chats without one.
     if (parsed.type) best = [...new Set([...strong.slice(0, 1), ...strong.filter(hasType), ...sorted.filter(hasType), ...best])];
   }
   const fromStart = parsed.mode === 'oldest';
-  const topic = topicWords(parsed.words, parsed.type);
   if (parsed.mode === 'search' && !parsed.count && !parsed.range) {
     const worth = worthShowing(best, topic);
-    best = best.filter((c) => worth.includes(c) || (parsed.type && c.files.some((f) => isType(f.name, parsed.type)))); // your PDF may be in a chat that says little about it
+    best = best.filter((c) => worth.includes(c) || (parsed.type && (surest === 3 ? fit(c) >= 2 : hasKind(c)))); // your PDF may be in a chat that says little about it, unless one has exactly that name
     if (parsed.order && !parsed.type) max = 1; // "the latest quote" is one chat. The others are named
   }
-  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart, place: parsed.place, keep: parsed.mode === 'search' && !parsed.place ? belonging(c.exchanges, topic, c.title) : null }));
+  /** "My latest HTML file": there is no topic to compare with, but what belongs to it is where such files are. */
+  const withFile = (c) => { const at = new Set(c.files.filter((f) => f.turn !== undefined && isKind(f, parsed.type)).map((f) => f.turn)); return at.size ? at : null; };
+  const keepOf = (c) => (parsed.place ? null : parsed.mode === 'search' ? belonging(c.exchanges, topic, c.title) : parsed.type ? withFile(c) : null);
+  return best.slice(0, max).map((c) => ({ ...c, words: parsed.words, fromStart, place: parsed.place, keep: keepOf(c) }));
 }
 
 /** Names of other chats that look right, so the assistant can ask which one you meant. */

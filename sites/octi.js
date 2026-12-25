@@ -3,9 +3,9 @@
 // If there is nothing for him to do, or anything goes wrong, the AI gets the message as usual.
 globalThis.__acbOcti = {
   start({ me, here, sites, isSend, messageBox, typedIn, clear, fillIn, pressSend, userKey, answered, sleep, panel, button, close, make, hide, feel, ask,
-    search, keywords, wordsInput, giveNow, giveTask, withoutBackup, backUp }) {
+    search, keywords, wordsInput, giveNow, giveTask, withoutBackup, backUp, tour }) {
     const { sites: namesIn, called } = globalThis.__acbNames;
-    const GREETING = /^(?:(?:hi+|hello|hey|yo|sup|there|thanks?|thank you|help(?: me)?|are you (?:there|working|ok(?:ay)?|ready)|what can you do|what do you do|how does this work|who are you|how are you|good (?:morning|afternoon|evening|night)|bye)\b[\s!?.,]*)+$/i;
+    const GREETING = /^(?:(?:hi+|hello|hey|yo|sup|there|thanks?|thank you|help(?: me)?|are you (?:there|working|ok(?:ay)?|ready)|what can you do|what do you do|how does this work|how (?:do i|to) use (?:you|this|it)|show me how|who are you|how are you|good (?:morning|afternoon|evening|night)|bye)\b[\s!?.,]*)+$/i;
     const QUESTION = /^(?:how|why|what|when|where|who|which|is|are|do|does|did|if|can i|could i|should i|may i|will)\b/i;
     // "Where is my friend Arjun?" may be in your other chats. "What should I cook?" and "do you know my name?" are for the AI.
     const ABOUT_YOU = /^(?=[^]*\b(?:my|mine|our|ours|we|us|i|me)\b)(?!.*\b(?:(?:should|can|could|would|must|to) (?:i|we)|(?:do|can|could|would|will|are) you)\b)(?:where|who|when|what|which|whats|wheres|whos|did|was|were|is|are|does|do|have|has)\b/i;
@@ -47,26 +47,26 @@ globalThis.__acbOcti = {
 
     async function read(text) {
       reading = true;
-      feel('puzzled');
-      const found = await Promise.race([ask({ type: 'understand', text, here: me }), sleep(4000)]);
+      feel('think');
+      const found = await Promise.race([ask({ type: 'understand', text, here: me, named: true }), sleep(4000)]);
       reading = false;
       if (written() !== text) { feel('idle'); return; } // you changed it
       const words = text.slice(called(text).to).replace(/^[\s,.:;!?-]+/, '');
       plan = null;
       if (!words || GREETING.test(words)) { await clear(text); hello(); return; }
       if (!found) { passOn(text); return; }
-      const { asks, steps, now, mine, backup } = found;
+      const { asks, anywhere, steps, now, mine, backup } = found;
       const next = { goal: words, mine, steps, key: userKey(), at: Date.now() };
 
       if (backup.length) backUp(backup);
       if (asks.length) { // the rest comes after the results
-        if (steps.length) plan = { ...next, results: true };
-        search(asks, words, text);
+        const go = (list) => { if (steps.length) plan = { ...next, results: true }; search(list, words, text); };
+        if (anywhere) offerLook(text, words, asks[0].query, go); else go(asks); // no AI was named, so he asks before he looks in all of them
         return;
       }
       // Is there something to do here first? "Make a shop site and let Claude do the CSS"
       const first = !now && (mine || CREATE.test(steps.reduce((t, s) => t.replace(s.task || ' ', ' '), words)));
-      if (steps.length && !first && answered()) { await clear(text); giveNow(steps); return; }
+      if (steps.length && !first && answered()) { await clear(text); giveNow(steps, words); return; }
       if (steps.length === 1 && !first) { // an empty chat
         if (steps[0].task) { await clear(text); giveTask(steps[0]); return; }
         panel(`This chat is still empty, so there is nothing to hand to ${sites[steps[0].site]} yet.`, button(`Send it to ${here}`, () => passOn(text)), close());
@@ -102,7 +102,7 @@ globalThis.__acbOcti = {
       const other = Object.values(sites);
       const menu = make('ol');
       menu.append(...[`Mr Octi, get my logo from ${other[0]}`, `Mr Octi, send this chat to ${other[1]}`, `Mr Octi, make a website. You do the HTML, ${other[0]} the CSS`].map((t) => make('li', t)));
-      panel('Hi! Start a message with my name and I’ll do it. For example:', menu, close());
+      panel('Hi! Start a message with my name and I’ll do it. For example:', menu, ...(tour ? [button('Show me how', tour, true)] : []), close());
       feel('happy');
     }
 
@@ -113,16 +113,16 @@ globalThis.__acbOcti = {
       if (!others.length || QUESTION.test(words)) { passOn(text); return; }
       if (DONT.test(words)) { clear(text); panel('Okay, I won’t. I only do something when you ask me to.', close()); feel('happy'); return; }
       panel('I’m not sure what you mean. Should I…', ...others.flatMap((site) => [
-        ...(answered() ? [button(`Hand this chat to ${sites[site]}`, async () => { await clear(text); giveNow([{ site, task: '' }]); })] : []),
+        ...(answered() ? [button(`Hand this chat to ${sites[site]}`, async () => { await clear(text); giveNow([{ site, task: '' }], words); })] : []),
         button(`Search ${sites[site]}`, () => search([{ word: site, query: keywords(words) || 'latest' }], words, text))]),
       button(`Send it to ${here}`, () => passOn(text)), close());
       feel('puzzled', others);
     }
 
-    /** You asked him something that only you can know. It may be in your chats with the others. */
-    function offerLook(text, words) {
-      const go = () => { if (input.value.trim()) search(Object.keys(sites).map((word) => ({ word, query: input.value.trim() })), words, text); };
-      const input = wordsInput(keywords(words.replace(LOOK, ' ').replace(/\b(?:where|who|when|what|which|how|why|does|has|whats|wheres|whos|our|ours|we|us|mine)\b/gi, ' ')) || words, go);
+    /** It may be in your chats with the others, but you did not say with which one. */
+    function offerLook(text, words, query = '', start = (list) => search(list, words, text)) {
+      const go = () => { if (input.value.trim()) start(Object.keys(sites).map((word) => ({ word, query: input.value.trim() }))); };
+      const input = wordsInput(query || keywords(words.replace(LOOK, ' ').replace(/\b(?:where|who|when|what|which|how|why|does|has|whats|wheres|whos|our|ours|we|us|mine)\b/gi, ' ')) || words, go);
       const both = list(Object.values(sites));
       panel(`Should I look in your ${both} chats? I will look for:`, input, button(`Search ${both}`, go, true), button(`Send it to ${here}`, () => passOn(text)), close());
       feel('idea', Object.keys(sites));

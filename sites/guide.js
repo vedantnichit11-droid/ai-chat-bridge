@@ -105,8 +105,8 @@ The extension passes your work on. If my message says that it is your turn, do t
   /** What he does on the next page of that app: start, fill, paste or test. */
   const plan = (site, step) => chrome.storage.local.set({ guide: { site, step, at: Date.now() } });
   const needs = (s, site) => !s || s.state === 'failed' || (['saved', 'works'].includes(s.state) && !(s.v >= VERSION[site]));
-  const line = (all) => ORDER.map((site) => `${NAME[site]} ${SIGN[all[site]?.state] || '✗'}`).join('  ');
-  const say = (s) => SAYS[s?.state] || 'not set up';
+  const line = (all) => ORDER.map((site) => `${NAME[site]} ${SIGN[all[site]?.state] || '–'}`).join('  ');
+  const say = (s) => SAYS[s?.state] || 'not set up (optional)';
 
   /** ui: what bridge.js lends him, see there. */
   function start(ui) {
@@ -151,35 +151,68 @@ The extension passes your work on. If my message says that it is your turn, do t
       return site ? [button(`Next: ${NAME[site]}`, async () => { await plan(site, 'start'); hide(); ui.open(HOME[site]); }, primary)] : [];
     };
 
-    async function greet() {
-      const all = await states();
-      if (loggedOut()) {
-        await plan(me, 'start');
-        panel(`Hi, I’m Mr Octi! Please log in to ${here} first. I’ll wait for you.`, close());
-        feel('hi');
-        for (let i = 0; i < 900 && loggedOut(); i++) await sleep(1000);
-        if (!loggedOut() && ui.busy()) await greet(); // you logged in without the page loading again
-        return;
-      }
-      const { upgraded } = await chrome.storage.local.get('upgraded');
-      if (upgraded && !all[me]) { // you may have set it up on the setup page of an older version
-        panel(`Hi, I’m Mr Octi! That’s my name now, and I do the setup myself. Does ${here} already know me? Let’s test it.`, progress(all),
-          button('Test it', () => test(), true), button(`Set up ${here}`, setUp), button('Later', later), notUsed());
-        feel('hi');
-        return;
-      }
-      const old = all[me] && all[me].state !== 'failed' && needs(all[me], me);
-      const first = !Object.keys(all).length;
+    const knowFirst = () => {
       const know = make('details');
       know.append(make('summary', 'Good to know'),
         make('p', 'I am unofficial and use your own logins, on your own computer. Using tools like me may be against the rules of these apps, and they could limit your account.'),
         make('p', 'What you send from one app to another goes to the company behind it: OpenAI, Google or Anthropic. My maker sees nothing.'));
+      return know;
+    };
+    /** Not logged in: says so and waits. True once you are. */
+    async function loggedIn() {
+      if (!loggedOut()) return true;
+      panel(`Hi, I’m Mr Octi! Please log in to ${here} first. I’ll wait for you.`, close());
+      feel('hi');
+      for (let i = 0; i < 900 && loggedOut(); i++) await sleep(1000);
+      return !loggedOut() && ui.busy(); // you logged in without the page loading again
+    }
+
+    /** The very first time, in one app only. Nothing has to be set up: he reads messages that start with his name. */
+    async function welcome() {
+      if (!await loggedIn()) return;
+      await chrome.storage.local.set({ welcomed: true });
+      await tour(0);
+    }
+
+    /** How to use him, in four short steps: what you write, what he does and what you click. Each example can be tried right away. */
+    let page = 0; // where you stopped to try something
+    async function tour(at = page) {
+      const all = await states();
+      const others = Object.keys(sites);
+      const used = others.filter((site) => all[site]?.state !== 'skipped');
+      const [one, two = one] = (used.length ? used : others).map((site) => sites[site]);
+      const pages = [
+        { title: 'Find an old chat', text: 'Start your message with my name:', example: `Mr Octi, get my latest ${one} chat`,
+          steps: ['Press Enter.', `I show what I found in ${one}.`, `Click “Send to ${here}”.`] },
+        { title: 'Get files and pictures', text: 'I can bring files along too:', example: `Mr Octi, get the files from my latest ${two} chat`,
+          steps: ['Press Enter, and tick the files you want.', 'Click “Attach and fill in”.', 'Wait for the upload, then press Send.'] },
+        { title: 'Let them work together', text: 'Say who does what:', example: `Mr Octi, make a bakery website. You do the HTML, ${one} the CSS.`,
+          steps: [`Press Enter. I leave only ${here}’s part in the box. Press Enter again.`, `When it is done, click “Hand over to ${one}”.`, `${one} opens with everything filled in. Press Enter there.`] },
+        { title: 'If something is wrong', text: '',
+          steps: ['Wrong chat? Click “Not the right chat?” and type a word from the right one.', `Not working? Click me, then “Is ${here} working?”`, 'In the way? Drag me somewhere else.', 'Forgot all this? Click me, then “Show me how”.'] },
+      ];
+      const { title, text, example, steps } = pages[at];
+      const last = at === pages.length - 1;
+      const head = make('p', `${at + 1} of ${pages.length}: ${title}`);
+      head.className = 'line';
+      page = at;
+      panel(at ? '' : 'Hi, I’m Mr Octi! Here is how I work:', head, make('p', text), ...(example ? [make('pre', example)] : []), list(steps),
+        ...(at ? [] : [knowFirst()]),
+        button(last ? 'Got it' : 'Next', () => { if (last) { page = 0; hide(); feel('happy'); } else tour(at + 1); }, true),
+        ...(example ? [button('Try it', () => { page = at + 1; ui.use(example); })] : []),
+        ...(last ? [] : [button('Skip', () => { page = 0; hide(); })]));
+      feel(at ? 'idea' : 'hi');
+    }
+
+    /** Optional: the app itself learns to ask him, so it also works if you leave out his name. */
+    async function greet() {
+      if (loggedOut()) await plan(me, 'start'); // after the login this page opens again
+      if (!await loggedIn()) return;
+      const all = await states();
+      const old = all[me] && all[me].state !== 'failed' && needs(all[me], me);
       panel(old ? `I learned something new! ${here} needs my new instructions. They replace the old ones.`
-        : first ? `Hi, I’m Mr Octi! I help ChatGPT, Gemini and Claude find each other’s chats. First, ${here} has to get to know me. It takes a minute.`
-          : `${here} doesn’t know me yet. Shall we fix that? It takes a minute.`,
-      ...(first ? [know] : [progress(all)]),
-      button(`Set up ${here}`, setUp, true),
-      button('Later', later), notUsed());
+        : `Shall I also help when you forget my name? Then ${here} has to get to know me. It takes a minute, and everything with “Mr Octi” works without it.`,
+      progress(all), button(`Set up ${here}`, setUp, true), button('Later', later), notUsed());
       feel('hi');
     }
     async function later() {
@@ -252,7 +285,7 @@ The extension passes your work on. If my message says that it is your turn, do t
       ui.handled(null);
       await mark(me, { state: 'failed' });
       await refresh();
-      panel(`${here} answered without asking me, so it doesn’t know me yet.`, list(HELP[me]), button('Set it up again', setUp, true), button('Test again', () => test()), close());
+      panel(`${here} answered without asking me, so it doesn’t know me yet. Messages that start with “Mr Octi” still work.`, list(HELP[me]), button('Set it up again', setUp, true), button('Test again', () => test()), close());
       feel('puzzled');
     }
 
@@ -294,28 +327,29 @@ The extension passes your work on. If my message says that it is your turn, do t
       const [all, chats] = await Promise.all([states(), out ? { error: 'log in first' } : ui.ask({ type: 'health', site: me })]);
       const box = !!ui.messageBox();
       const state = needs(all[me], me) && all[me]?.state !== 'failed' && all[me] ? 'old' : all[me]?.state;
+      const extra = !state || state === 'skipped'; // not set up, which is fine
       const rows = [
         [!out, out ? 'You are not logged in' : 'You are logged in'],
         [box, box ? 'I can see the message box' : 'I can’t find the message box'],
         [!!chats?.ok, chats?.ok ? `I can read your ${here} chats` : `I can’t read your ${here} chats: ${chats?.error || 'the extension was updated. Refresh this page.'}`],
-        [state === 'works' ? true : state === 'saved' ? null : false, state === 'works' ? `${here} knows how to ask me` : state === 'saved' ? `${here} should know me, but we have not tested it`
+        [state === 'works' ? true : state === 'saved' ? null : extra ? 'extra' : false, state === 'works' ? `${here} knows how to ask me` : extra ? 'Start your message with “Mr Octi”. I can also learn to help when you forget it.' : state === 'saved' ? `${here} should know me, but we have not tested it`
           : state === 'old' ? `${here} still has my old instructions` : `${here} does not know me yet`],
         ...(ui.limit?.() ? [[false, ui.limit()]] : []),
       ];
-      const good = rows.every(([ok]) => ok === true);
+      const good = rows.every(([ok]) => ok === true || ok === 'extra');
       const others = ORDER.filter((s) => s !== me).map((s) => `${NAME[s]}: ${say(all[s])}`).join('. ');
       panel(good ? `${here} is working.` : rows.some(([ok]) => ok === false) ? `${here} needs some help:` : `${here} looks good, but let’s test it:`,
-        ...rows.map(([ok, t]) => { const p = make('p', `${ok ? '✓' : ok === null ? '?' : '✗'} ${t}`); p.className = 'check'; return p; }), make('p', `${others}.`),
-        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), true)] : [button(`Set up ${here}`, setUp, true)]), ...nextButton(all, good), ...(ui.finish?.() || []), close());
+        ...rows.map(([ok, t]) => { const p = make('p', `${ok === 'extra' ? '–' : ok ? '✓' : ok === null ? '?' : '✗'} ${t}`); p.className = 'check'; return p; }), ...(extra ? [] : [make('p', `${others}.`)]),
+        ...(state === 'works' || state === 'saved' ? [button('Test it', () => test(), true), ...nextButton(all, good)] : [button(extra ? 'Also help without my name' : `Set up ${here}`, setUp, !extra)]), ...(ui.finish?.() || []), close());
       feel(good ? 'happy' : 'puzzled');
     }
 
-    /** When the page opens: goes on with what he was doing, or says hello if this app does not know him. */
+    /** When the page opens: goes on with what he was doing, or says hello the first time. */
     async function begin() {
       while (document.hidden) await sleep(1000); // tabs in the background stay quiet
-      for (let i = 0; i < 40 && !ui.messageBox() && !loggedOut(); i++) await sleep(500);
+      for (let i = 0; i < 40 && !ui.boxReady() && !loggedOut(); i++) await sleep(500);
       await sleep(1500); // the page is still starting and may clear the message box
-      const { guide: next, setupLater = 0 } = await chrome.storage.local.get(['guide', 'setupLater']);
+      const { guide: next, setupLater = 0, welcomed } = await chrome.storage.local.get(['guide', 'setupLater', 'welcomed']);
       if (next?.site === me && Date.now() - next.at < FRESH) {
         if (next.step === 'paste') { paste('Give my instructions to '); return; } // until you click I saved it
         await chrome.storage.local.remove('guide');
@@ -325,13 +359,17 @@ The extension passes your work on. If my message says that it is your turn, do t
         return;
       }
       await refresh();
-      if (!needs(mine, me) || mine?.state === 'failed' || Date.now() - setupLater < LATER) return;
+      const first = !welcomed && !Object.keys(await states()).length;
+      // Later he only comes back by himself if an app still has his old instructions.
+      const wanted = () => first || (!!mine && needs(mine, me) && mine.state !== 'failed' && Date.now() - setupLater >= LATER);
+      if (!wanted()) return;
       for (let i = 0; i < 60 && ui.busy(); i++) await sleep(1000); // something else comes first
-      if (!ui.busy() && needs(mine, me)) await greet();
+      if (!ui.busy() && wanted()) await (first ? welcome() : greet());
     }
 
     return {
       begin, watch, check,
+      tour: () => tour(),
       /** It just asked for a search by itself, so it works. */
       works() { if (mine?.state !== 'works') mark(me, { state: 'works', v: mine?.v ?? 1 }).then(refresh).catch(() => {}); },
       /** For when it did not ask, though you wanted something from another app. */

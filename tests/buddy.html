@@ -3,7 +3,9 @@
 <body>
 <pre id="out">PENDING</pre>
 <script>
-// The buddy on an empty page. Used by buddy.test.js.
+// The buddy on an empty page. Used by buddy.test.js. The day, such as ?2026-12-25, decides whether it wears a hat.
+const Real = Date;
+if (location.search) window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [`${location.search.slice(1)}T12:00`])); } };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Waits for something to happen, however busy the computer is. */
 const until = async (ready) => { for (let i = 0; i < 600 && !ready(); i++) await wait(100); };
@@ -29,7 +31,8 @@ window.chrome = { storage: { local: { get: () => new Promise((resolve) => { give
   give();
   await Promise.resolve().then(() => {}).then(() => {});
   r.first = is('hi');
-  const moods = ['idle', 'hi', 'search', 'idea', 'found', 'puzzled', 'carry', 'dizzy', 'happy', 'sleep'];
+  const moods = ['idle', 'hi', 'search', 'idea', 'found', 'puzzled', 'carry', 'dizzy', 'happy', 'sleep', 'think', 'sad', 'love', 'held', 'yawn', 'hum', 'bubbles', 'snow'];
+  r.hat = buddy.HAT;
   r.different = new Set(moods.map((m) => buddy.draw(m, 5).join())).size;
   r.onlyKnownColors = moods.every((m) => [0, 5, 23].every((t) => buddy.draw(m, t).every((c) => !c || buddy.COLORS[c])));
   const has = (grid) => ['chatgpt', 'gemini', 'claude'].map((c) => (grid.filter((x) => x === c).length > 25 ? 1 : 0));
@@ -80,14 +83,37 @@ window.chrome = { storage: { local: { get: () => new Promise((resolve) => { give
   r.happy = is('happy');
   await until(() => buddy.mood === 'idle');
   const now = Date.now;
-  Date.now = () => now() + 110000; // not yet two minutes
-  await wait(1000);
-  r.stillAwake = is('idle');
+  Date.now = () => now() + 95000; // not yet two minutes
+  await until(() => buddy.mood === 'yawn');
+  r.yawns = is('yawn');
+  await wait(400);
+  r.stillAwake = buddy.mood !== 'sleep';
   Date.now = () => now() + 125000;
   await until(() => buddy.mood === 'sleep');
   r.asleep = is('sleep');
   canvas.dispatchEvent(new PointerEvent('pointerenter'));
   r.awake = is('idle');
+  // It looks at your mouse, likes to be petted, and does not like to be picked up.
+  const { left, top } = canvas.getBoundingClientRect();
+  r.looks = new Set([[left - 200, top + 30], [left + 300, top + 30], [left + 40, top + 400]].map(([a, b]) => { document.body.dispatchEvent(new PointerEvent('pointermove', { clientX: a, clientY: b, bubbles: true })); return JSON.stringify(buddy.gaze); })).size;
+  const pet = (dir) => canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: left + 40 + dir, clientY: top + 30, movementX: dir * 5, bubbles: true }));
+  [1, 1, 1, 1, 1].forEach(pet);
+  r.passing = buddy.mood;
+  [-1, 1, -1, 1].forEach(pet);
+  r.petted = is('love');
+  buddy.feel('search', ['gemini']);
+  [-1, 1, -1, 1, -1].forEach(pet);
+  r.working = buddy.mood;
+  buddy.feel('idle');
+  point('pointerdown', 10, 10);
+  point('pointermove', 60, 60);
+  r.held = is('held');
+  point('pointermove', 10, 10);
+  point('pointerup', 10, 10);
+  r.dropped = is('idle');
+  // Left alone, it does something by itself, and that does not keep it awake.
+  await until(() => ['hum', 'bubbles', 'snow'].includes(buddy.mood));
+  r.bored = ['hum', 'bubbles', 'snow'].includes(buddy.mood);
   changed({ buddy: { newValue: false } }, 'local');
   await wait(1000);
   r.off = canvas.isConnected;

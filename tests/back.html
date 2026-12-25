@@ -30,6 +30,15 @@ function show() {
   }));
 }
 const visit = (to) => { path = to; show(); };
+/** The chat appears after a while. Until then there is an empty message that nobody sees, as on ChatGPT's page. */
+function visitSlowly(to) {
+  path = to;
+  const early = document.createElement('div');
+  early.hidden = true;
+  early.dataset.testid = 'user-message';
+  log.replaceChildren(early);
+  setTimeout(() => { composer.textContent = ''; show(); }, 9000);
+}
 const files = [];
 window.chrome = {
   storage: { local: { get: async () => ({ autoSend: window.auto }), set: async () => {} } },
@@ -46,7 +55,7 @@ window.chrome = {
     } },
 };
 document.querySelector('button').addEventListener('click', () => {
-  sent.push([path, composer.textContent.slice(0, 30), composer.textContent]);
+  sent.push([path, composer.textContent.slice(0, 30), composer.textContent, log.textContent.length > 0]);
   chats[path].push(['user', composer.textContent], ['assistant', 'thanks']);
   composer.textContent = '';
   show();
@@ -55,7 +64,7 @@ let code;
 async function load() { // what the browser does when a page opens
   loads++;
   document.querySelectorAll('html > div').forEach((el) => el.remove());
-  Function('location', 'chrome', code)({ get pathname() { return path; }, assign: (to) => { visit('/new'); setTimeout(() => { visit(to); load(); }, 300); } }, window.chrome);
+  Function('location', 'chrome', code)({ get pathname() { return path; }, assign: (to) => { visit('/new'); setTimeout(() => { (window.slowPage ? visitSlowly : visit)(to); load(); }, 300); } }, window.chrome);
 }
 const button = (text) => [...box.querySelectorAll('button')].find((b) => b.textContent.startsWith(text));
 async function ask(text, command) {
@@ -156,6 +165,17 @@ async function ask(text, command) {
   visit('/chat/aa');
   for (let i = 0; i < 80 && !offered(); i++) await wait(100);
   r.hand.push(offered());
+  button('Not now')?.click();
+  // 9. The chat that asked takes a while to open. Nothing is written before it is there.
+  window.auto = false;
+  window.slowPage = true;
+  await ask('the slow one', '[[chatgpt: site eight]]');
+  visit('/chat/bb');
+  await wait(300);
+  const last = sent.length;
+  button('Send to').click();
+  for (let i = 0; i < 300 && sent.length === last; i++) await wait(100);
+  r.slow = [sent.slice(last).map(([p, , , there]) => [p, there])];
   document.getElementById('out').textContent = JSON.stringify(r);
 })().catch((e) => { document.getElementById('out').textContent = JSON.stringify({ error: String(e.stack || e) }); });
 </script>

@@ -7,7 +7,8 @@
   if (globalThis.__acbGeminiApi) return;
 
   // Name of the search in Gemini's own code (from github.com/nikolaylosev/ai-chat-exporter, MIT).
-  const SEARCH = '2/1WOulVvi5r/XWfTFME3C9xCWS+73dSMylIpoowlouEk=';
+  const SEARCH = '2/K8E27Heba8OSmgPWZSroaOwNyMHTHlBpkN2LKwYd1+w=';
+  const LIBRARY = '2/RIXyYDN+e29IXdUv5dSoTlrlCqPtWXcNWiRITYwkUmU=';
   const KEEP_MS = 10 * 60000;
   const ORIGIN = 'https://gemini.google.com';
   const pages = new Map(); // account number -> page token
@@ -72,12 +73,17 @@
     return { id: plain, title: typeof title === 'string' ? title.trim().slice(0, 150) : '', url: `${ORIGIN}/app/${plain}`, snippet: snippet.slice(0, 2000) };
   }
 
-  async function newestSearch(query, account) {
-    const params = new URLSearchParams({ query_signature: SEARCH, variables: JSON.stringify({ includeEnterpriseStatus: true, query, queryEmpty: false }) });
+  /** One of the questions Gemini's own pages ask. Its name changes when Google changes the page. */
+  async function look(name, variables, account) {
+    const params = new URLSearchParams({ query_signature: name, variables: JSON.stringify(variables) });
     const res = await get(`${prefixOf(account)}/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery?${params}`);
     if (!res.ok) throw new Error(`search: error ${res.status}`);
-    const reply = JSON.parse((await res.text()).replace(/^\)\]\}'\s*/, ''));
-    const rpcs = [reply].flat()[0]?.data?.viewer?.rpcs;
+    return [JSON.parse((await res.text()).replace(/^\)\]\}'\s*/, ''))].flat()[0]?.data?.viewer;
+  }
+
+  async function newestSearch(query, account) {
+    const viewer = await look(SEARCH, { excludeMonothreadTaskConversations: false, includeEnterpriseStatus: true, query, queryEmpty: false, searchHistoryPageSize: 50 }, account);
+    const rpcs = viewer?.rpcs;
     if (!rpcs || !('searchHistory' in rpcs)) throw new Error('search: unknown reply');
     if (rpcs.searchHistory === null) return []; // nothing found
     if (!Array.isArray(rpcs.searchHistory.historySnippets)) throw new Error('search: unknown list');
@@ -109,6 +115,45 @@
     .replace(/\[cite(_start|:[^\]]*)\]/g, '')
     .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
+  const CHIP = /https?:\/\/googleusercontent\.com\/immersive_entry_chip\/(\d+)\S*/g;
+  const PDF = 26; // the number Gemini gives to a PDF
+  const PAGE = /^\s*<(?:!doctype|html)\b/i;
+  /** The web page of a document that Gemini made. */
+  const pageIn = (d) => (Array.isArray(d) && typeof d[4] !== 'string' ? d.find((x) => Array.isArray(x) && PAGE.test(x[2]))?.[2] : undefined);
+  /** What Gemini wrote in Canvas, the panel next to the chat. An answer only has a link to it. */
+  function canvases(answer) {
+    return (Array.isArray(answer?.[30]) ? answer[30] : []).map((d) => {
+      if (typeof d?.[4] !== 'string' || !d[4].trim()) return '';
+      const [title, name] = [d[2], d[9]].map((x) => (typeof x === 'string' ? x.trim() : ''));
+      const code = d[4].match(/^\s*(`{3,})([^\n]*)\n([^]*?)\n?\1?\s*$/);
+      if (!code) return `[canvas: ${title || name || 'document'}]\n${d[4].trim()}`;
+      const marks = code[3].includes('```') ? '`````' : '```';
+      return `**${name || title || 'Canvas'}**\n${marks}${code[2]}\n${code[3]}\n${marks}`;
+    });
+  }
+  /** The answer as text, with each Canvas where its link is. */
+  function answerText(answer) {
+    const pages = canvases(answer);
+    const text = typeof answer?.[1]?.[0] === 'string' ? answer[1][0] : '';
+    const used = new Set();
+    const out = clean(text.replace(CHIP, (link, n) => (pages[n] ? `\u0001${n}\u0001` : pageIn(answer[30]?.[n]) ? '' : link))).replace(/\u0001(\d+)\u0001/g, (_, n) => { used.add(Number(n)); return `\n${pages[n]}\n`; });
+    return [out, ...pages.filter((page, i) => page && !used.has(i))].join('\n\n').replace(/^\n+|\n+$/g, '');
+  }
+
+  /** Documents Gemini made, such as a PDF in your library. It keeps them as web pages, and makes the PDF only when you download it. */
+  function documents(answer) {
+    return (Array.isArray(answer?.[30]) ? answer[30] : []).flatMap((d) => {
+      const text = pageIn(d);
+      if (!text) return []; // for example a Canvas with its text
+      const title = [d[2], d[9]].find((x) => typeof x === 'string' && x.trim())?.trim().replace(/\.html?$/i, '') || 'document';
+      return [{ from: 'gemini', name: `${title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').slice(0, 120).trim()}.html`, ...(d[10] === PDF ? { as: 'PDF' } : {}), text, size: text.length }];
+    });
+  }
+  const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+  /** What you can read on a web page. */
+  const readable = (page) => page.replace(/<!--[^]*?-->|<(style|script|svg|head)\b[^]*?<\/\1>/gi, ' ').replace(/<\/(?:p|div|h\d|li|tr|section)>|<br\b[^>]*>/gi, '\n').replace(/<\/t[dh]>/gi, ' | ').replace(/<[^>]+>/g, '')
+    .replace(/&(\w+);/g, (all, n) => NAMED[n] ?? all).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(Number(n), 0x10ffff))).replace(/[ \t]+/g, ' ').replace(/ ?\n\s*/g, '\n').trim();
+
   const toList = (rows) => rows.map((r) => {
     const chat = toChat(r?.[0], r?.[1]);
     return chat && { ...chat, used: toMs(r?.[5]?.[0]) };
@@ -132,6 +177,14 @@
         }
       }
       return olderSearch(query, account);
+    },
+
+    /** The documents in your library: { id: the chat it was made in, title, type, used }. */
+    async documents(account) {
+      const edges = (await look(LIBRARY, { documentsPreviewCount: 50 }, account))?.documents?.edges;
+      if (!Array.isArray(edges)) throw new Error('library: unknown list');
+      return edges.map(({ node } = {}) => ({ id: String(node?.responseIdentifier?.conversationId || '').replace(/^c_/, ''), title: String(node?.title || '').slice(0, 200),
+        type: /PDF/.test(node?.artifactType) ? 'PDF' : '', used: Date.parse(node?.lastUpdateTimestamp) || undefined })).filter((d) => d.id && d.title);
     },
 
     /** Your latest chats, newest first. Gemini puts pinned chats on top, so sort by time. */
@@ -183,12 +236,12 @@
         const asked = t?.[2]?.[0]?.[0];
         const answers = Array.isArray(t?.[3]?.[0]) ? t[3][0] : [];
         const shown = answers.find((a) => a?.[0] === t[3][3]) || answers[0]; // the version you picked
-        const answer = shown?.[1]?.[0];
         const question = withNames(typeof asked === 'string' ? clean(asked) : '', mine);
-        const said = withNames(typeof answer === 'string' ? clean(answer) : '', made);
+        const docs = documents(shown);
+        const said = withNames([answerText(shown), ...docs.map((d) => `[document: ${d.name.replace(/\.html$/, '')}]\n${readable(d.text)}`)].join('\n\n').trim(), [...made, ...docs]);
         const turns = [];
         if (question) turns.push({ role: 'You', text: question, files: mine });
-        if (said) turns.push({ role: 'Gemini', text: said, files: made });
+        if (said) turns.push({ role: 'Gemini', text: said, files: [...made, ...docs] });
         return turns;
       });
       const next = typeof data[1] === 'string' && data[1] ? data[1] : null;

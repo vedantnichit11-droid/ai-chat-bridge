@@ -214,6 +214,23 @@ test('Gemini searching ChatGPT', async () => {
   assert.ok(!JSON.stringify(r).includes('secret-token'));
 });
 
+test('ChatGPT code in <CodeBlock> tags is a normal code block', async () => {
+  const old = globalThis.fetch;
+  const page = '<!DOCTYPE html>\n<html>\n<h1>Apples</h1>\n</html>';
+  const marks = '```';
+  const answers = [`Here it is:\n\n<CodeBlock language="html" editable>\n${page}\n</CodeBlock>\n\nOpen it.`, `${marks}jsx\n<CodeBlock language="html">\nx\n</CodeBlock>\n${marks}`, `<CodeBlock language="html">\n${page.slice(0, 30)}`];
+  let n = 0;
+  globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes('session') ? { accessToken: 't' }
+    : { current_node: 'b', mapping: { a: { parent: null, message: { id: 'a', author: { role: 'user' }, content: { parts: ['what does <CodeBlock language="css">x</CodeBlock> do'] } } }, b: { parent: 'a', message: { id: 'b', author: { role: 'assistant' }, content: { parts: [answers[n]] } } } } }) });
+  try {
+    const texts = [];
+    for (; n < answers.length; n++) texts.push((await globalThis.__acbChatGPT.read(`cb${n}`)).turns.map((t) => t.text));
+    assert.equal(texts[0][1], `Here it is:\n\n${marks}html\n${page}\n${marks}\n\nOpen it.`);
+    assert.equal(texts[1][1], answers[1], 'code that is about such a tag stays as it is');
+    assert.equal(texts[2][1], `${marks}html\n${page.slice(0, 30).trim()}`, 'it broke off');
+  } finally { globalThis.fetch = old; }
+});
+
 test('ChatGPT files: uploads, made pictures and code tool files are found', async () => {
   const old = globalThis.fetch;
   const asked = [];

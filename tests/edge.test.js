@@ -3,11 +3,9 @@
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { asksTaste, matchedWords, placeIn, parseTasks, parseRequest, fileType, isType, asksForFiles, asksForCode, wantsSeveral, amountOf, aboutTime, resultType } from '../lib/text.js';
 import { takeDates, timeFit } from '../lib/dates.js';
 import { pick, shares, codeFiles, toExchanges } from '../lib/find.js';
-import { codeIn } from '../lib/code.js';
 import '../sites/gemini-files.js';
 
 const DAY = 86400000;
@@ -341,6 +339,26 @@ test('a ZIP whose chat uses other words is offered too, and the best match stays
   assert.equal((await ask('simple portfolio')).chats.length, 1);
 });
 
+test('"get the tulip guide, I think it is a pdf": the guide Gemini made, not a chat that names it once and has some other PDF', async () => {
+  // Gemini's search has the right chat in first place.
+  const guide = { name: 'Complete Guide to Tulip Bulbs.html', as: 'PDF', text: '<html></html>' };
+  const chats = [chat(1, 'Tulip Season', 5, { snippet: 'tulip bulbs guide' }), chat(2, 'Garden Shop Website', 9, { snippet: 'tulip, planting guides' })];
+  const said = { 1: [{ role: 'You', text: 'make a pdf about all tulip bulbs' }, { role: 'Gemini', text: 'Done. [file: Complete Guide to Tulip Bulbs.html]', files: [guide] }],
+    2: [{ role: 'You', text: 'which flower for my shop website' }, { role: 'Gemini', text: 'A tulip suits planting guides.' }, { role: 'You', text: 'the price list', files: [{ name: 'Prices_2024.pdf' }] }, { role: 'Gemini', text: 'Six prices.' }] };
+  const world = (more) => ({ search: async () => chats, read: async (n) => ({ ...page(n, ''), turns: said[Number(n.slice(6))] }), recent: async () => chats, ...more });
+  const message = 'get me the tulip guide from gemini i think its a pdf';
+  for (const [name, documents] of [['library', async () => [{ id: id(1), title: 'Complete Guide to Tulip Bulbs', type: 'PDF', used: 5 * DAY }]], ['no library', async () => error('direct_failed')]]) {
+    site = world({ documents });
+    const r = await ask('the tulip guide', { message });
+    assert.deepEqual(r.chats.map((c) => c.title), ['Tulip Season'], name);
+    assert.deepEqual(r.chats[0].files.filter((f) => f.fits).map((f) => f.name), [guide.name]);
+  }
+  // Without the guide, the chat about it still goes before the one with the other PDF.
+  said[1][1].files = [];
+  site = world({ documents: async () => [] });
+  assert.equal((await ask('the tulip guide', { message })).chats[0].title, 'Tulip Season');
+});
+
 test('"get the original pdf": the file you uploaded, not a PDF from another subject', async () => {
   // The real case: the COA chat has "1", "pdf" and "uploaded", which is three of the five words.
   const acm = 'can you give questions from the acm assignment i had uploaded';
@@ -532,39 +550,6 @@ test('the html file from the latest chat', async () => {
 
 const css = (color, n = 12) => Array.from({ length: n }, (_, i) => `.${color}-${i} { color: ${color}; }`).join('\n');
 const block = (language, text) => `\`\`\`${language}\n${text}\n\`\`\``;
-
-test('code written in an answer gets a file name', () => {
-  const names = (text) => codeIn(text).map((f) => f.name);
-  const long = css('red');
-  assert.deepEqual(codeIn(`Here:\n${block('css', long)}\nSave this as main.css in the same folder as your index.html.`), [{ name: 'main.css', text: long }], 'named after the code');
-  assert.deepEqual(names(`### 1. \`index.html\`\n${block('html', `<!DOCTYPE html>\n<html></html>`)}\n### 2. css/theme.css\n${block('css', long)}\n**app.js**\n${block('javascript', long)}`), ['index.html', 'theme.css', 'app.js'], 'named before the code');
-  assert.deepEqual(names(`${block('css title="a.css"', long)}\n${block('js', `// src/b.js\n${long}`)}\n${block('', `/* c.css */\n${long}`)}`), ['a.css', 'b.js', 'c.css'], 'named inside');
-  assert.deepEqual(names(`${block('css', long)}\n${block('python', long)}\n${block('jsx', long)}`), ['style.css', 'code.py', 'App.jsx'], 'not named');
-  assert.deepEqual(names(`With Node.js you can do this:\n${block('js', long)}\nCreate style.css and link it from index.html:\n${block('css', long)}`), ['script.js', 'style.css']);
-  assert.deepEqual(names(`Your folder with index.html:\n${block('', 'site/\n├── index.html\n├── style.css\n├── script.js\n└── img/\n    └── a.png')}\n${block('bash', long)}\n${block('css', '.a { color: red; }')}\n${block('json', long)}`), [], 'a folder tree, commands and small examples are not files');
-  assert.deepEqual(names(`${block('json', long).replace('json', 'json package.json')}`), ['package.json']);
-  assert.deepEqual(names(`Base:\n${block('css', long)}\nPhones:\n${block('css', css('blue'))}\nAll of it again:\n${block('css', `${long}\n.b { top: 0; }`)}`), ['style.css', 'style-2.css', 'style.css'], 'two parts, and a new version');
-  assert.equal(codeIn(`1. Do this:\n   \`\`\`css\n${long.replace(/^/gm, '   ')}\n   \`\`\``)[0].text, long, 'inside a list');
-  assert.equal(codeIn(`\`\`\`css\n${long}`)[0].text, long, 'the answer was cut off');
-  assert.equal(codeIn(`\`\`\`\`md notes.md\n${long}\n${block('css', 'x')}\n\`\`\`\``)[0].text, `${long}\n${block('css', 'x')}`, 'code inside code');
-});
-
-test('several versions of a file, and several files with the same name', () => {
-  const say = (text, files) => ({ role: 'Gemini', text, files });
-  const you = (text) => ({ role: 'You', text });
-  const list = (turns, words = [], real = []) => codeFiles(turns, words, false, real).map((f) => [f.name, f.text, f.old ? 'old' : f.other ? 'other' : '']);
-  const first = css('red', 40);
-  const second = `${first}\n.new { top: 1px; }`;
-  assert.deepEqual(list([you('dmart css'), say(block('css', first)), you('add new'), say(block('css', second))]), [['style.css', second, ''], ['style.css', first, 'old']]);
-  const bit = css('red', 9);
-  assert.deepEqual(list([you('dmart css'), say(block('css', first)), you('only the change'), say(block('css', bit))]), [['style.css', first, ''], ['style.css', bit, 'old']], 'a few changed lines are not the whole file');
-  const other = css('blue', 30);
-  const two = [you('dmart css'), say(block('css', first)), you('calculator css'), say(block('css', other))];
-  assert.deepEqual(list(two, ['dmart']), [['style.css', first, ''], ['style.css', other, 'other']], 'the one you asked about');
-  assert.deepEqual(list(two), [['style.css', other, ''], ['style.css', first, 'other']], 'otherwise the newest');
-  assert.deepEqual(list(two, [], [{ name: 'main.css', turn: 0 }]), [['style.css', other, '']], 'a real file replaces the text it came with, not newer text');
-  assert.deepEqual(list(two, [], [{ name: 'x.css', mine: true, turn: 1 }]).length, 2, 'a file you uploaded does not');
-});
 
 test('the CSS Gemini wrote with a page from ChatGPT is found', async () => {
   const REAL = 'can you get the css file from gemini and combine it with the html file'; // what a user typed

@@ -34,16 +34,24 @@ test('the names of the AIs, also with typos, but not of models and people', () =
 });
 
 test('what the model understands', () => {
-  const none = { asks: [], steps: [], now: false, mine: '', backup: [] };
+  const none = { asks: [], anywhere: false, steps: [], now: false, mine: '', backup: [] };
   const is = (text, want, here) => { const { sure, ...got } = get(text, here); assert.ok(sure > 0 && sure <= 1); assert.deepEqual(got, { ...none, ...want }, text); };
   // The same sentences are used on the page in octi.html.
   const page = readFileSync(new URL('./octi.html', import.meta.url), 'utf8');
   const found = Function(`return {${page.match(/const FOUND = \{([^]*?)\n\};/)[1]}}`)();
-  assert.equal(Object.keys(found).length, 13);
+  assert.equal(Object.keys(found).length, 14);
   for (const [text, want] of Object.entries(found)) is(text, want);
   is('mr octi send this chat to chatgpt sorry i mean claude', { steps: [{ site: 'claude', task: '' }], now: true }, 'gemini');
   is('mr octi get the pdf from my claude chat about biology', { asks: [{ word: 'claude', query: 'the pdf biology' }] });
   is('Mr Octi, what did I do in Gemini yesterday?', { asks: [{ word: 'gemini', query: 'yesterday' }] });
+  // Said in a loose way, by numbers, with a job for the other AI, and with a question to look for
+  is('mr octi time for claude to shine', { steps: [{ site: 'claude', task: '' }], now: true });
+  is('mr octi write an essay about apple in claude', { steps: [{ site: 'claude', task: 'write an essay about apple' }], now: true });
+  is('mr octi get the acm assignment from gemini. solve 3 questions here, 3 in claude and 1 in gemini', { asks: [{ word: 'gemini', query: 'the acm assignment' }], steps: [{ site: 'claude', task: '3' }, { site: 'gemini', task: '1' }], mine: 'solve 3 questions' });
+  is('mr octi find out what sam likes to eat and write a menu', { asks: [{ word: 'gemini', query: 'what sam likes to eat' }, { word: 'claude', query: 'what sam likes to eat' }], anywhere: true, mine: 'write a menu' });
+  // "My latest chat" is that chat, whatever you want from it.
+  for (const what of ['a summary of', 'the todo list from', 'a short update from']) is(`mr octi give me ${what} my latest gemini chat`, { asks: [{ word: 'gemini', query: 'my latest' }] });
+  is('mr octi get the picture from the latest gemini chat', { asks: [{ word: 'gemini', query: 'the latest picture' }] });
   // The name of the AI you are in: your other chats there.
   is('mr octi get me the latest chat from gemini', { asks: [{ word: 'gemini', query: 'the latest' }] }, 'gemini');
   is('mr octi get my logo from gemini and send it to claude', { asks: [{ word: 'gemini', query: 'my logo' }], steps: [{ site: 'claude', task: '' }], now: true }, 'gemini');
@@ -138,6 +146,8 @@ test('the page: he answers, asks if it is not clear, and passes on what is not f
   assert.deepEqual(r.look, ['friend arjun', 'arjun loves eat', 'decide logo']);
   assert.deepEqual(r.lookText, ['Should I look in your Gemini and Claude chats? I will look for:', ['Search Gemini and Claude', 'Send it to ChatGPT', 'Close'], 0]);
   assert.deepEqual(r.looks, [[{ source: 'gemini', request: 'decide logo' }, { source: 'claude', request: 'decide logo' }], 'what did we decide about the logo?']);
+  assert.deepEqual(r.anywhere, ['Should I look in your Gemini and Claude chats? I will look for:', 'my old bee essay', 0,
+    [{ source: 'gemini', request: 'my old bee essay' }, { source: 'claude', request: 'my old bee essay' }]], 'no AI was named, so he asks before he searches');
   assert.equal(r.forAi, 3, 'these are for ChatGPT');
   assert.deepEqual(r.passed, [['mr octi write a poem about the sea'], '', ''], 'once');
   assert.deepEqual(r.broken, [2, 0, ''], 'without the model the AI gets the message');

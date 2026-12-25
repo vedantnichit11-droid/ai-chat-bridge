@@ -39,7 +39,8 @@ window.chrome = {
     sendMessage: async (m) => { asked.push(m.type); return m.type === 'health' ? (healthy ? { ok: true } : { ok: false, error: 'Slow down.' }) : null; },
     connect: () => ({ onDisconnect: { addListener() {} }, onMessage: { addListener() {} }, disconnect() {}, postMessage(m) { requests.push(m); } }) },
 };
-if (SCENE && SCENE !== 'hello') saved.setup = { [APP]: { state: 'works', v: 99 }, [OTHER]: { state: 'saved', v: 99 } };
+if (SCENE === 'known') saved.welcomed = true;
+else if (SCENE && SCENE !== 'hello') saved.setup = { [APP]: { state: 'works', v: 99 }, [OTHER]: { state: 'saved', v: 99 } };
 function say(role, text) {
   const mine = role === 'user';
   const turn = document.createElement(APP === 'gemini' ? (mine ? 'user-query' : 'model-response') : 'div');
@@ -53,6 +54,14 @@ function say(role, text) {
 }
 const send = () => { const text = composer.textContent; composer.textContent = ''; say('user', text); return text; };
 document.querySelector('#surface button').addEventListener('click', send);
+if (SCENE === 'slow') { // you clicked "Test it" in the menu, and ChatGPT shows another message box first
+  saved.guide = { site: APP, step: 'test', at: Date.now() };
+  composer.hidden = true;
+  const first = Object.assign(document.createElement('textarea'), { id: 'pending-home-input' });
+  first.style.width = '400px';
+  composer.before(first);
+  setTimeout(() => { first.remove(); composer.hidden = false; }, 9000);
+}
 </script>
 <script src="../sites/buddy.js"></script>
 <script src="../sites/limit.js"></script>
@@ -78,6 +87,16 @@ document.write(`<script src="../sites/${{ chatgpt: 'chatgpt', gemini: 'gemini-as
   const NAME = Guide.NAME[APP];
   const mood = () => globalThis.__acbBuddy.mood;
 
+  if (SCENE === 'known') {
+    await wait(7000);
+    document.getElementById('out').textContent = JSON.stringify({ open: open() });
+    return;
+  }
+  if (SCENE === 'slow') {
+    await until(() => text().includes('Press Send'));
+    document.getElementById('out').textContent = JSON.stringify({ question: composer.textContent });
+    return;
+  }
   if (SCENE && SCENE !== 'hello') {
     await wait(600);
     click();
@@ -115,11 +134,34 @@ document.write(`<script src="../sites/${{ chatgpt: 'chatgpt', gemini: 'gemini-as
     return;
   }
 
-  // The first visit: he says hello and sets this app up on this page.
+  // The first visit: he says hello with examples. Nothing has to be set up.
   await shows('Hi, I’m Mr Octi!');
-  r.hello = [text().includes('Good to know'), !!button('Later'), !!button('I don’t use'), bubble.querySelector('header').firstChild.textContent, requests.length];
+  r.hello = [text().includes('Good to know'), !!button('Set up'), saved.welcomed, bubble.querySelector('header').firstChild.textContent, requests.length];
   if (SCENE) return;
-  await press('Set up ' + NAME);
+  await press('Try it');
+  await until(() => composer.textContent);
+  r.example = [composer.textContent, open()];
+  composer.textContent = '';
+  // The guide goes on where you stopped to try something. Its button names are the real ones.
+  click();
+  await press('Show me how');
+  r.tour = [];
+  for (let i = 0; i < 3; i++) {
+    r.tour.push([bubble.querySelector('.line').textContent, bubble.querySelectorAll('ol li').length, button('Next')?.className, !!button('Skip')]);
+    await press(i < 2 ? 'Next' : 'Got it');
+  }
+  r.after = [open(), requests.length];
+  click();
+  await press('Show me how');
+  r.again = bubble.querySelector('.line').textContent;
+  await press('Skip');
+  // Not being set up is fine, and he can still learn to help without his name.
+  click();
+  await press('Is ' + NAME);
+  await shows('is working');
+  r.fine = [text().includes('✗'), button('Also help').className];
+  asked.length = 0;
+  await press('Also help');
   if (APP === 'chatgpt') {
     await shows('Press Send');
     r.filled = composer.textContent.replace(/\s/g, '') === Guide.TEXT.chatgpt.replace(/\s/g, '');

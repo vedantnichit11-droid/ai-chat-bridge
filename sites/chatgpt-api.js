@@ -136,6 +136,14 @@
     : part.replace(PICTURE_TAG, (tag) => (subject(tag) ? `[picture: ${subject(tag)}]` : '[pictures]'))
       .replace(/<\/?(?:row|col|box|icon|text|Cite|FileCite|badge|divider|grid|grid-item|flow|flow-item|card|carousel|WritingBlock)(?:\s[^<>\n]*)?\/?>/g, '').replace(/&#x20;/g, ' '))).join('').replace(/\n{3,}/g, '\n\n').trim();
 
+  /** Some answers have their code in <CodeBlock language="html" editable> … </CodeBlock>. Makes normal code blocks of those. */
+  const asBlocks = (text) => text.replace(/(?<=^|\n)[ \t]*(`{3,}(?!`)|~{3,}(?!~))[^]*?(?:\n[ \t]*\1|$)|<CodeBlock\b([^>\n]*)>\n?([^]*?)(?:\n?[ \t]*<\/CodeBlock>|$)/g, (all, fence, about, code) => {
+    if (fence) return all; // code that is about such a tag
+    const marks = '`'.repeat(Math.max(3, ...[...code.matchAll(/`{3,}/g)].map((m) => m[0].length + 1)));
+    const get = (name) => about.match(new RegExp(`\\b${name}=["'{]*([\\w+#./-]+)`))?.[1] || '';
+    return `${marks}${[get('language') || get('lang'), get('filename') || get('title')].filter(Boolean).join(' ')}\n${code}${all.trimEnd().endsWith('</CodeBlock>') ? `\n${marks}` : ''}`;
+  });
+
   /** A long text ChatGPT wrote in canvas, or its changes to one. It is sent to a tool as JSON, not as a normal reply. */
   function canvasText({ recipient, content }) {
     if (!/^canmore\.(create|update)_textdoc$/.test(recipient)) return '';
@@ -163,7 +171,7 @@
     }
     const { parts, text } = message.content || {};
     const said = (Array.isArray(parts) ? parts.filter((p) => typeof p === 'string').join('\n') : text || '').trim();
-    const body = untag(nameOldPictures(said, message.metadata?.content_references));
+    const body = untag(nameOldPictures(role === 'assistant' ? asBlocks(said) : said, message.metadata?.content_references));
     const all = [body, names].filter(Boolean).join('\n');
     return all ? { role: role === 'user' ? 'You' : 'ChatGPT', text: all, ...(files.length ? { files } : {}) } : null;
   }

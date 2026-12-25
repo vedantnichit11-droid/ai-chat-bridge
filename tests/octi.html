@@ -16,11 +16,12 @@ const FOUND = {
   'mr octi let claude write a poem about cats': { steps: [{ site: 'claude', task: 'write a poem about cats' }], now: true },
   'Mr Octi, make a bakery website. You do the HTML, Claude the CSS.': { steps: [{ site: 'claude', task: 'the CSS' }], mine: 'the HTML' },
   'mr octi, if you hit the limit go on with claude': { backup: ['claude'] },
-  'mr octi time for claude to shine': {},
+  'mr octi claude is a possibility': {},
   'mr octi dont touch gemini': {},
   'mr octi get my logo from chatgpt': { asks: [{ word: 'chatgpt', query: 'my logo' }] },
   'mr octi write a poem about the sea': {},
-  'claude should polish the wording of this next': { steps: [{ site: 'claude', task: 'polish the wording of this' }], now: true },
+  'mr octi find my old bee essay': { asks: [{ word: 'gemini', query: 'my old bee essay' }, { word: 'claude', query: 'my old bee essay' }], anywhere: true },
+  'claude should polish the wording of this next': { steps: [{ site: 'claude', task: 'polish the wording' }], now: true },
   'continue this in claude': { steps: [{ site: 'claude', task: '' }], now: true },
   'look for my old bee essay, it was gemini': { asks: [{ word: 'gemini', query: 'my old bee essay' }] },
 };
@@ -211,7 +212,7 @@ __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, i
     r.backup = [text(), box(), sent.length];
     await clean();
     // Not clear, so he asks.
-    type('mr octi time for claude to shine');
+    type('mr octi claude is a possibility');
     enter();
     await until(() => text());
     r.unsure = [text(), buttons(), sent.length];
@@ -238,6 +239,18 @@ __acbBridge({ here: 'ChatGPT', others: { gemini: 'Gemini', claude: 'Claude' }, i
     await until(() => ports.length);
     await wait(200);
     r.looks = [ports[0].asked.asks, ports[0].asked.message];
+    press('Cancel');
+    ports.length = 0;
+    composer.textContent = '';
+    await wait(300);
+    type('mr octi find my old bee essay');
+    enter();
+    await until(() => /Should I look/.test(text()));
+    r.anywhere = [text(), bubble.querySelector('input')?.value, ports.length];
+    press('Search Gemini and Claude');
+    await until(() => ports.length);
+    await wait(200);
+    r.anywhere.push(ports[0].asked.asks);
     press('Cancel');
     ports.length = 0;
     composer.textContent = '';

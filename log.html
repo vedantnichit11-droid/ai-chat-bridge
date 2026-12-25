@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Crosstalk log</title>
+  <link rel="icon" href="icons/icon-32.png">
+  <link rel="stylesheet" href="popup.css">
+  <style>
+    body { width: auto; min-height: 100vh; }
+    main { max-width: 820px; margin: 0 auto; }
+    .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 18px 0 24px; }
+    .tools .row { margin: 0; }
+    #log { margin: 0; padding: 0; list-style: none; }
+    #log li { margin: 0 0 16px; padding: 12px 14px; border: 2px solid var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); overflow-wrap: anywhere; }
+    #log .tag { margin: 0 0 4px; }
+    #log q { font-weight: 700; }
+    #log ul { margin: 8px 0 0; padding: 0 0 0 18px; }
+    #log ul li { all: revert; }
+    #log a { color: inherit; }
+  </style>
+</head>
+<body>
+  <div class="strip" aria-hidden="true">CHATGPT ⇄ GEMINI ⇄ CLAUDE</div>
+  <div class="steps" aria-hidden="true"></div>
+  <main>
+    <h1><img src="icons/logo.svg" alt="" width="44" height="44">Log</h1>
+    <p>What you asked, what Mr Octi understood and which chats he found. It has your questions and the names of chats and files, but no text from chats. It stays in this browser and is never sent anywhere.</p>
+    <div class="tools">
+      <button id="copy">Copy log</button>
+      <button id="empty">Empty log</button>
+      <label class="row"><input type="checkbox" id="keep"> Keep a log</label>
+    </div>
+    <p id="none" hidden>Nothing here yet. Ask Mr Octi something and come back.</p>
+    <ol id="log" reversed></ol>
+  </main>
+  <script type="module" src="log.js"></script>
+</body>
+</html>

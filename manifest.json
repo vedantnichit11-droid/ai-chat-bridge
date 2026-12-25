@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Crosstalk",
-  "version": "0.25.0",
+  "version": "0.27.0",
   "description": "ChatGPT, Claude and Gemini work together: search each other's chats, move files, hand over work. Chats are never saved to disk.",
   "permissions": ["scripting", "storage"],
   "host_permissions": ["https://gemini.google.com/*", "https://chatgpt.com/*", "https://claude.ai/*",

@@ -17,14 +17,23 @@
   </select>
   <p id="accountNote" role="status"></p>
 
-  <p class="tag" id="appsTag">Do they know Mr Octi?</p>
-  <ul id="apps" aria-labelledby="appsTag"></ul>
+  <p class="tag" id="howTag">How to use it</p>
+  <p id="how">Start a message with <b>Mr Octi</b>, for example: “Mr Octi, get my latest Gemini chat”.</p>
+
+  <details>
+    <summary>Extra: without his name</summary>
+    <div class="body">
+      <p>Optional. Set up an app if it should also ask Mr Octi when you leave out his name. It takes a minute for each.</p>
+      <ul id="apps" aria-label="Apps that ask Mr Octi by themselves"></ul>
+    </div>
+  </details>
 
   <details>
     <summary>Options</summary>
     <div class="body">
       <label class="row"><input type="checkbox" id="autoSend"> Send results without asking me first</label>
       <label class="row"><input type="checkbox" id="buddy"> Show Mr Octi (if off, a plain box opens in the corner)</label>
+      <button id="log">Show log</button>
       <button id="rescan">Refresh accounts</button>
       <button id="check">Check this page</button> <button id="report" hidden>Copy report</button>
       <p id="result" role="status"></p>

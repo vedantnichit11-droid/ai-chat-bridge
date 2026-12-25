@@ -7,7 +7,7 @@ async function copy(button, text) {
   setTimeout(() => { button.textContent = label; }, 1500);
 }
 
-// Saved: these settings and the names of your Google accounts. Never chats.
+// Saved: these settings, the names of your Google accounts and your own log (lib/log.js). Never the text of chats.
 const saved = await chrome.storage.local.get(['account', 'accountEmail', 'accounts', 'accountsAt', 'autoSend', 'buddy']);
 let accounts = saved.accounts || {};
 $('autoSend').checked = !!saved.autoSend;
@@ -77,6 +77,7 @@ $('account').addEventListener('change', () => {
   chrome.storage.local.set({ account: saved.account, accountEmail: saved.accountEmail });
 });
 $('rescan').addEventListener('click', scan);
+$('log').addEventListener('click', async () => { await chrome.tabs.create({ url: chrome.runtime.getURL('log.html') }); window.close(); });
 $('autoSend').addEventListener('change', () => chrome.storage.local.set({ autoSend: $('autoSend').checked }));
 
 $('buddy').addEventListener('change', () => chrome.storage.local.set({ buddy: $('buddy').checked }));
@@ -93,11 +94,11 @@ async function showApps() {
     const name = document.createElement('span');
     const small = document.createElement('small');
     small.textContent = Guide.say(state);
-    name.append(`${Guide.SIGN[state?.state] || '✗'} ${Guide.NAME[site]}`, small);
+    name.append(`${Guide.SIGN[state?.state] || '–'} ${Guide.NAME[site]}`, small);
     const go = document.createElement('button');
     go.textContent = label;
     go.setAttribute('aria-label', `${label}: ${Guide.NAME[site]}`);
-    if (step === 'test' || (step === 'start' && state?.state !== 'skipped')) go.className = 'primary';
+    if (step === 'test' || state?.state === 'failed') go.className = 'primary';
     go.addEventListener('click', async () => {
       await Guide.plan(site, step);
       await chrome.tabs.create({ url: Guide.HOME[site] });
