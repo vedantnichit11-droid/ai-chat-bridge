@@ -14,7 +14,7 @@ Ask ChatGPT `find my Gemini chat about the budget app` and it finds it. It works
 
 You need a computer with Chrome or Brave. It takes about 2 minutes.
 
-**[⬇️ Download the ZIP](https://github.com/vedantnichit11-droid/ai-chat-bridge/archive/refs/heads/main.zip)**
+**[⬇️ Download the ZIP](https://github.com/vedantnichit11-droid/crosstalk/archive/refs/heads/main.zip)**
 
 <p align="center"><img src="docs/install.png" width="760" alt="1: unzip the download. 2: open the extensions page and turn on Developer mode. 3: click Load unpacked. 4: choose the folder that has fonts, icons, lib and sites inside."></p>
 
@@ -89,7 +89,7 @@ What you send does go to the other AI: ChatGPT is run by OpenAI, Gemini by Googl
 
 ## Update
 
-Download the ZIP again, replace the old files, click **↻** on the extensions page, and refresh your ChatGPT, Gemini and Claude tabs.
+Download the ZIP again and copy the new files into your **old folder**, over the old ones (from another folder, your settings start from zero). Then click **↻** on the extensions page, and refresh your ChatGPT, Gemini and Claude tabs.
 
 If you set up an app and Mr Octi has learned something new, he asks to replace his old instructions there.
 
